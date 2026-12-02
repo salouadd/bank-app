@@ -1,0 +1,5 @@
+# Les scripts shell sont exécutés dans des conteneurs Linux : fins de ligne LF obligatoires
+*.sh text eol=lf
+# Wrapper Maven : mvnw est lancé par la CI Linux (LF), mvnw.cmd par Windows (CRLF)
+mvnw text eol=lf
+*.cmd text eol=crlf

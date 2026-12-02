@@ -1,0 +1,65 @@
+server:
+  port: ${SERVER_PORT:8083}
+  shutdown: graceful
+
+spring:
+  application:
+    name: payment-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/payments}
+    username: ${SPRING_DATASOURCE_USERNAME:payments}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  # Étape 7 : producteur Kafka (CONTRAT.md §6). Broker : SPRING_KAFKA_BOOTSTRAP_SERVERS (kafka:9092 en Compose).
+  kafka:
+    bootstrap-servers: ${SPRING_KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        # Broker absent : l'envoi échoue vite (journalisé) au lieu de bloquer la réponse du virement 60 s
+        max.block.ms: 2000
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+
+# JWT émis par identity-service (CONTRAT.md §2). Valeurs par défaut = exécution hors Docker.
+security:
+  jwt:
+    jwks-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:identity-service}
+    audience: ${JWT_AUDIENCE:neobank-api}
+
+# Core Banking = seule source de vérité des soldes (CONTRAT.md §4.7, §5)
+core-banking:
+  url: ${CORE_BANKING_URL:http://localhost:8082}
+  connect-timeout: 2s
+  read-timeout: 5s
+  # Compte technique qui reçoit l'argent des virements SEPA / instantanés sortants (CONTRAT.md §10.3)
+  sepa-outgoing-account: ${SEPA_OUTGOING_ACCOUNT_NUMBER:NEOBANK-SEPA-OUT}
+  # Compte de service, utilisé UNIQUEMENT pour rembourser un virement SEPA rejeté (pas de JWT utilisateur dans le job)
+  service-username: ${CORE_BANKING_SERVICE_USERNAME:payment-service}
+  service-password: ${CORE_BANKING_SERVICE_PASSWORD:}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus   # prometheus : réseau interne uniquement, jamais routé par le gateway (CONTRAT.md §9)
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db   # prêt seulement si la base répond
+
+# Étape 9 : traceId (X-Trace-Id) dans chaque ligne de log (CONTRAT.md §9)
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"

@@ -1,0 +1,68 @@
+# Notification seul, pour le DÉVELOPPEMENT (base + Kafka + service).
+# La plateforme complète se lance depuis la racine : `docker compose up -d --build` (voir CONTRAT.md).
+#
+# Prérequis : un fichier notification-service/.env (non versionné) contenant au minimum
+#   NOTIF_DB_PASSWORD=<un mot de passe local>
+# Sans lui, Compose refuse de démarrer : aucun mot de passe n'est écrit ici.
+#
+# Sécurité : Notification vérifie lui-même le JWT d'Identity (étape 7). Les en-têtes X-User-* ne donnent
+# aucun droit. Ports publiés uniquement sur 127.0.0.1 (jamais sur le réseau local).
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: notif-postgres
+    environment:
+      POSTGRES_DB: notification_db
+      POSTGRES_USER: notif
+      POSTGRES_PASSWORD: ${NOTIF_DB_PASSWORD:?Renseignez NOTIF_DB_PASSWORD dans notification-service/.env}
+    volumes:
+      - notif_pgdata:/var/lib/postgresql/data
+
+  notification-service:
+    build: .
+    container_name: notif-service
+    ports:
+      - "127.0.0.1:8084:8084"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/notification_db
+      SPRING_DATASOURCE_USERNAME: notif
+      SPRING_DATASOURCE_PASSWORD: ${NOTIF_DB_PASSWORD:?Renseignez NOTIF_DB_PASSWORD dans notification-service/.env}
+      KAFKA_BOOTSTRAP: kafka:9092
+      # Clés publiques d'Identity, lancé à part sur l'hôte (port 8081)
+      JWKS_URI: ${JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+    depends_on:
+      - postgres
+      - kafka
+
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: notif-kafka
+    ports:
+      - "127.0.0.1:29092:29092"   # pour lancer le service depuis l'IDE (KAFKA_BOOTSTRAP par défaut : localhost:29092)
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093,EXTERNAL://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+
+  kafka-ui:
+    image: kafbat/kafka-ui:latest   # outil de dev uniquement
+    container_name: notif-kafka-ui
+    ports:
+      - "127.0.0.1:8085:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on:
+      - kafka
+
+volumes:
+  notif_pgdata:

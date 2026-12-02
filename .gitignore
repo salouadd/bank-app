@@ -1,0 +1,28 @@
+# Fichiers mis de côté pendant le nettoyage (étape 0), à supprimer une fois vérifiés
+_a_supprimer/
+
+# Secrets : ne jamais versionner
+.env
+.env.*
+!.env.example
+infra/keys/
+*.pem
+*.p12
+*.jks
+
+# Données personnelles (pièces KYC envoyées en local)
+uploads/
+
+# Build Maven
+target/
+!.mvn/wrapper/maven-wrapper.jar
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Système
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,58 @@
+server:
+  port: ${PORT:8082}
+  shutdown: graceful
+
+spring:
+  application:
+    name: core-banking-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/core_banking}
+    username: ${SPRING_DATASOURCE_USERNAME:banking}
+    password: ${SPRING_DATASOURCE_PASSWORD}          # aucun mot de passe par défaut : à fournir (.env racine)
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+  flyway:
+    enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+# JWT émis par identity-service (CONTRAT.md §2). Valeurs par défaut = exécution hors Docker.
+security:
+  jwt:
+    jwks-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:identity-service}
+    audience: ${JWT_AUDIENCE:neobank-api}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus   # prometheus : réseau interne uniquement, jamais routé par le gateway (CONTRAT.md §9)
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db   # prêt seulement si la base répond
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+# Comptes techniques de la banque (CONTRAT.md §10.3), créés au démarrage s'ils n'existent pas
+banking:
+  technical-accounts:
+    sepa-outgoing: ${SEPA_OUTGOING_ACCOUNT_NUMBER:NEOBANK-SEPA-OUT}
+
+# Étape 9 : traceId (X-Trace-Id) dans chaque ligne de log (CONTRAT.md §9)
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"

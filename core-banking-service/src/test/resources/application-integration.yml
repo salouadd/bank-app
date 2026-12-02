@@ -1,0 +1,18 @@
+# Profil integration — utilisé uniquement pour les tests d'intégration PostgreSQL
+# Lance avec : mvn test -Dspring.profiles.active=integration
+
+spring:
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/core_banking_test}
+    username: ${SPRING_DATASOURCE_USERNAME:banking}
+    password: ${SPRING_DATASOURCE_PASSWORD:banking}
+  flyway:
+    enabled: true
+  jpa:
+    hibernate:
+      ddl-auto: validate
+
+BANKING_ADMIN_PASSWORD: admin-test
+BANKING_OPERATOR_PASSWORD: operator-test
+BANKING_ADMIN_USERNAME: admin
+BANKING_OPERATOR_USERNAME: operator

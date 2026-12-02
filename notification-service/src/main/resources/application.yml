@@ -1,0 +1,56 @@
+spring:
+  application:
+    name: notification-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/notification_db}
+    username: ${SPRING_DATASOURCE_USERNAME:notif}
+    password: ${SPRING_DATASOURCE_PASSWORD}          # aucun mot de passe par défaut : à fournir (.env racine)
+  jpa:
+    hibernate:
+      ddl-auto: validate      # le schéma est géré par Flyway, pas par Hibernate
+    show-sql: false
+    open-in-view: false
+  flyway:
+    enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  kafka:
+    # kafka:9092 en Compose racine (KAFKA_BOOTSTRAP) ; 29092 = port publié par le docker-compose.yml de ce dossier
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:29092}
+    consumer:
+      group-id: notification-service
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+
+# JWT émis par identity-service (CONTRAT.md §2). Valeurs par défaut = exécution hors Docker.
+security:
+  jwt:
+    jwks-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:identity-service}
+    audience: ${JWT_AUDIENCE:neobank-api}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus   # prometheus : réseau interne uniquement, jamais routé par le gateway (CONTRAT.md §9)
+  endpoint:
+    health:
+      probes:
+        enabled: true        # pour les probes Kubernetes plus tard
+      group:
+        readiness:
+          include: readinessState,db   # prêt seulement si la base répond
+
+server:
+  port: ${SERVER_PORT:8084}
+  shutdown: graceful
+
+# Étape 9 : traceId (X-Trace-Id) dans chaque ligne de log (CONTRAT.md §9)
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"

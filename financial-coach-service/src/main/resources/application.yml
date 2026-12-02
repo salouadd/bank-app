@@ -1,0 +1,84 @@
+server:
+  port: ${SERVER_PORT:8086}
+  shutdown: graceful
+  max-http-request-size: ${MAX_HTTP_REQUEST_SIZE:65536}
+
+spring:
+  application:
+    name: financial-coach-service
+
+  # Configuration PostgreSQL
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/coach_db}
+    username: ${SPRING_DATASOURCE_USERNAME:postgres}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 5
+      pool-name: CoachHikariPool
+
+  jpa:
+    hibernate:
+      ddl-auto: validate # Jamais de ddl-auto update en production bancaire
+    show-sql: false
+    open-in-view: false
+
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+
+  # Sécurité : Validation des tokens émis par identity-service (JWKS)
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+
+  # Moteur IA Spring AI
+  ai:
+    openai:
+      base-url: ${AI_BASE_URL:https://api.groq.com/openai/v1}
+      api-key: ${GROQ_API_KEY:mock-key-for-dev}
+      chat:
+        options:
+          model: ${AI_MODEL:openai/gpt-oss-120b}
+          temperature: 0.1 # Zéro créativité/hallucination, rigueur maximale
+
+security:
+  jwt:
+    issuer: ${JWT_ISSUER:identity-service}
+    audience: ${JWT_AUDIENCE:neobank-api}
+
+coach:
+  rate-limit:
+    ai-analyses-per-minute: ${AI_ANALYSES_PER_MINUTE:5}
+    salary-detections-per-minute: ${SALARY_DETECTIONS_PER_MINUTE:10}
+
+services:
+  # Source des transactions = Core Banking (étape 8). Compose : http://core-banking-service:8082
+  transaction-service:
+    base-url: ${SERVICES_TRANSACTION_SERVICE_BASE_URL:http://localhost:8082}
+  sca:
+    enabled: ${SCA_PROVIDER_ENABLED:false}
+    base-url: ${SCA_PROVIDER_BASE_URL:}
+    api-token: ${SCA_PROVIDER_API_TOKEN:}
+
+# Auditing & Monitoring
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus   # prometheus : réseau interne uniquement, jamais routé par le gateway (CONTRAT.md §9)
+  endpoint:
+    health:
+      show-details: when_authorized
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db   # prêt seulement si la base répond
+# Étape 9 : traceId (X-Trace-Id) dans chaque ligne de log (CONTRAT.md §9)
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"

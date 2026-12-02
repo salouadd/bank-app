@@ -1,0 +1,30 @@
+# Payments seul, pour le DÉVELOPPEMENT (base + service).
+# La plateforme complète se lance depuis la racine : `docker compose up -d --build` (voir CONTRAT.md).
+#
+# Prérequis : un fichier payment-service/.env (non versionné) avec au minimum
+#   PAYMENTS_DB_PASSWORD=<un mot de passe local>
+# Identity (8081) et Core Banking (8082) doivent tourner sur la machine : Payments vérifie le JWT
+# d'Identity et fait exécuter chaque virement par Core Banking (étape 6).
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: ${PAYMENTS_DB_PASSWORD:?Renseignez PAYMENTS_DB_PASSWORD dans .env}
+
+  payments:
+    build: .
+    depends_on:
+      - db
+    environment:
+      SPRING_PROFILES_ACTIVE: dev            # Swagger actif (désactivé par le profil prod de l'image)
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/payments
+      SPRING_DATASOURCE_USERNAME: payments
+      SPRING_DATASOURCE_PASSWORD: ${PAYMENTS_DB_PASSWORD:?Renseignez PAYMENTS_DB_PASSWORD dans .env}
+      SERVER_PORT: "8083"
+      JWKS_URI: ${JWKS_URI:-http://host.docker.internal:8081/.well-known/jwks.json}
+      CORE_BANKING_URL: ${CORE_BANKING_URL:-http://host.docker.internal:8082}
+      CORE_BANKING_SERVICE_PASSWORD: ${PAYMENT_SERVICE_PASSWORD:-}   # remboursements SEPA uniquement
+    ports:
+      - "127.0.0.1:8083:8083"                # jamais sur le réseau local

@@ -1,0 +1,18 @@
+# Profil de test pour les tests unitaires (sans base de données)
+# Les tests d'intégration PostgreSQL utilisent les variables d'environnement ci-dessous.
+
+spring:
+  flyway:
+    enabled: false
+  jpa:
+    hibernate:
+      ddl-auto: none
+
+# Variables d'environnement pour les tests d'intégration PostgreSQL :
+#   TEST_DB_URL      (défaut: jdbc:postgresql://localhost:5432/core_banking_test)
+#   TEST_DB_USERNAME (défaut: banking)
+#   TEST_DB_PASSWORD (défaut: banking)
+#
+# Mots de passe factices pour les tests unitaires (ne requièrent pas de DB)
+BANKING_ADMIN_PASSWORD: test-admin-password
+BANKING_OPERATOR_PASSWORD: test-operator-password

@@ -1,0 +1,114 @@
+// Jenkinsfile — pipeline DevSecOps du Notification Service
+// Équivalent du pipeline GitHub Actions (mêmes étapes, mêmes outils).
+//
+// PRÉREQUIS de l'agent Jenkins :
+//   - Docker installé et accessible (le socket)
+//   - JDK 21 et Maven installés (ou configurés via "tools")
+//
+// Dans un job "Pipeline script from SCM" / multibranch, Jenkins récupère le code
+// automatiquement avant d'exécuter ce fichier (pas de "checkout" explicite nécessaire).
+
+pipeline {
+  agent any
+
+  environment {
+    IMAGE = "et1enne/notification-service"
+  }
+
+  options {
+    timestamps()
+    disableConcurrentBuilds()
+  }
+
+  stages {
+
+    // 1) SECRETS - Gitleaks (rapide, tôt — shift-left)
+    stage('Secrets scan (Gitleaks)') {
+      steps {
+        sh '''
+          docker run --rm -v "$WORKSPACE:/repo" \
+            ghcr.io/gitleaks/gitleaks:latest \
+            detect --source=/repo --no-git --redact --verbose
+        '''
+      }
+    }
+
+    // 2) SAST - Semgrep
+    stage('SAST (Semgrep)') {
+      steps {
+        sh '''
+          docker run --rm -v "$WORKSPACE:/src" -w /src \
+            semgrep/semgrep \
+            semgrep scan --config p/java --config p/owasp-top-ten \
+            --sarif --output semgrep.sarif || true
+        '''
+      }
+      post {
+        always { archiveArtifacts artifacts: 'semgrep.sarif', allowEmptyArchive: true }
+      }
+    }
+
+    // 3) BUILD + TESTS (unitaires et web) + SBOM
+    stage('Build + Tests') {
+      steps {
+        sh 'mvn -B verify'
+        sh 'mvn -B org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeBom'
+      }
+      post {
+        always {
+          junit testResults: 'target/surefire-reports/*.xml, target/failsafe-reports/*.xml',
+                allowEmptyResults: true
+          archiveArtifacts artifacts: 'target/bom.xml', allowEmptyArchive: true
+        }
+      }
+    }
+
+    // 4) SCA - vulnérabilités des dépendances (Trivy filesystem)
+    stage('SCA (Trivy deps)') {
+      steps {
+        sh '''
+          docker run --rm -v "$WORKSPACE:/src" \
+            aquasec/trivy:latest fs --severity HIGH,CRITICAL --exit-code 0 /src
+        '''
+      }
+    }
+
+    // 5) BUILD de l'image + scan de l'image (Trivy)
+    stage('Build + scan image (Trivy)') {
+      steps {
+        sh 'docker build -t $IMAGE:ci .'
+        sh '''
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:latest image --severity HIGH,CRITICAL --exit-code 0 $IMAGE:ci
+        '''
+      }
+    }
+
+    // 6) DAST - application en marche (OWASP ZAP)
+    stage('DAST (OWASP ZAP)') {
+      steps {
+        sh 'docker compose up -d --build'
+        sh '''
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8084/actuator/health && break
+            sleep 5
+          done
+        '''
+        sh '''
+          docker run --rm --network host \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://localhost:8084 -I
+        '''
+      }
+      post {
+        always { sh 'docker compose down || true' }
+      }
+    }
+  }
+
+  post {
+    always {
+      cleanWs()
+    }
+  }
+}

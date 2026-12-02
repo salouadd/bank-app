@@ -1,0 +1,26 @@
+package com.digitalbank.payments.transfer;
+
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import com.digitalbank.payments.security.Caller;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+import java.util.UUID;
+
+/** Identité de l'appelant = claim userId du JWT vérifié (CONTRAT.md §2), jamais l'en-tête X-User-Id. */
+@RestController
+@RequestMapping("/payments/transfers/sepa")
+public class SepaTransferController {
+    private final SepaTransferService service;
+
+    public SepaTransferController(SepaTransferService service) { this.service = service; }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public TransferDtos.Response send(@AuthenticationPrincipal Jwt jwt,
+                                      @RequestHeader("Idempotency-Key") String idempotencyKey,
+                                      @Valid @RequestBody SepaRequest req) {
+        return service.send(Caller.from(jwt), idempotencyKey, req);
+    }
+}
