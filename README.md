@@ -26,6 +26,9 @@ docker compose up -d --build
 docker compose ps               # attendre que les services soient "healthy"
 ```
 
+**Sans Docker** (tout lancé directement sur Windows, avec Kafka et votre PostgreSQL) : suivre
+**[`README2.md`](README2.md)**, qui contient toutes les étapes, de l'installation aux tests (détail des scripts : [`infra/local/README.md`](infra/local/README.md)).
+
 Premier administrateur : s'inscrire normalement, puis `sh infra/make-admin.sh <email>`, puis se reconnecter.
 
 ### Exemple

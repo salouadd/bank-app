@@ -12,8 +12,16 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param failureRatePercent pourcentage d'échecs qui ouvre le circuit
  * @param openSeconds       durée d'ouverture : pendant ce temps, réponse 503 immédiate sans appeler le service
  * @param halfOpenCalls     appels d'essai autorisés ensuite ; s'ils réussissent, le circuit se referme
+ * @param aiTimeoutMs       délai propre à l'analyse IA du Coach (/api/v1/coach/analyze-budget), qui attend la réponse
+ *                          d'un modèle de langage : plusieurs secondes sont normales. 0 ou absent = 30 000 ms
  */
 @ConfigurationProperties(prefix = "gateway.resilience")
 public record ResilienceProperties(int timeoutMs, int windowSize, int minimumCalls,
-                                   int failureRatePercent, int openSeconds, int halfOpenCalls) {
+                                   int failureRatePercent, int openSeconds, int halfOpenCalls,
+                                   int aiTimeoutMs) {
+
+    /** Délai de l'analyse IA : 30 s si non renseigné. */
+    public int effectiveAiTimeoutMs() {
+        return aiTimeoutMs > 0 ? aiTimeoutMs : 30_000;
+    }
 }

@@ -34,6 +34,13 @@ public class RoutesConfig {
                         .path("/.well-known/jwks.json")
                         .filters(f -> standardFilters(f, "identity", false))
                         .uri(services.identity().toString()))
+                // Analyse IA du Coach : même service, mais son propre circuit avec un délai long (le modèle de langage
+                // met plusieurs secondes à répondre). Ordre -1 : cette route passe avant la route générique du Coach.
+                .route(ResilienceConfig.AI_CIRCUIT, r -> r
+                        .order(-1)
+                        .path("/api/v1/coach/analyze-budget")
+                        .filters(f -> standardFilters(f, ResilienceConfig.AI_CIRCUIT, false))
+                        .uri(services.financialCoach().toString()))
                 // Financial Coach valide aussi le JWT avec le JWKS public d'Identity.
                 .route("financial-coach", r -> r
                         .path("/api/v1/coach/**")

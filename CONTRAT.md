@@ -254,7 +254,7 @@ Toutes les réponses d'erreur, **gateway et services**, ont la même forme ✅ (
 | 422 | `BUSINESS_RULE` | règle métier violée (plafond de virement...) |
 | 429 | `TOO_MANY_REQUESTS` | limite de débit (gateway, Coach) |
 | 500 | `INTERNAL_ERROR` | erreur inattendue (détail dans les logs, retrouvable par le `traceId`) |
-| 502 / 503 | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` | service aval en erreur ou indisponible (circuit ouvert, délai dépassé) |
+| 502 / 503 | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` | service aval en erreur ou indisponible (circuit ouvert, délai dépassé : **3 s** au gateway, sauf l'analyse IA `POST /api/v1/coach/analyze-budget` : **30 s**, `RESILIENCE_AI_TIMEOUT_MS`) |
 
 Le **code HTTP** donne la famille, le **`code`** le cas précis : un client teste `code`, jamais `message`.
 Codes propres au Coach, en plus : `SCA_VERIFICATION_FAILED`, `SCA_ATTEMPTS_EXCEEDED`, `DATA_ERASURE_BLOCKED`.

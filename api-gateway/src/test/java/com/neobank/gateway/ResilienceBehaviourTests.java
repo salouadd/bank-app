@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import com.neobank.gateway.config.ResilienceConfig;
 import org.springframework.cloud.client.circuitbreaker.ReactiveCircuitBreakerFactory;
 import reactor.core.publisher.Mono;
 
@@ -19,7 +20,8 @@ import reactor.core.publisher.Mono;
         "gateway.resilience.window-size=4",
         "gateway.resilience.minimum-calls=4",
         "gateway.resilience.failure-rate-percent=50",
-        "gateway.resilience.open-seconds=30"})
+        "gateway.resilience.open-seconds=30",
+        "gateway.resilience.ai-timeout-ms=1500"})
 class ResilienceBehaviourTests {
 
     @Autowired
@@ -52,5 +54,19 @@ class ResilienceBehaviourTests {
 
         assertThat(resultat).isEqualTo("secours");
         assertThat(appelsReels.get()).isZero();
+    }
+
+    @Test
+    void lAnalyseIaDisposeDUnDelaiPlusLongQueLesAutresRoutes() {
+        // Réponse en 800 ms : coupée par le délai normal (300 ms), acceptée par le circuit IA (1 500 ms)
+        Mono<String> reponseLente = Mono.just("reponse du modele").delayElement(Duration.ofMillis(800));
+
+        String normal = factory.create("test-normal")
+                .run(reponseLente, erreur -> Mono.just("secours")).block(Duration.ofSeconds(5));
+        String ia = factory.create(ResilienceConfig.AI_CIRCUIT)
+                .run(reponseLente, erreur -> Mono.just("secours")).block(Duration.ofSeconds(5));
+
+        assertThat(normal).isEqualTo("secours");
+        assertThat(ia).isEqualTo("reponse du modele");
     }
 }

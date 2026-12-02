@@ -26,3 +26,9 @@ target/
 .DS_Store
 Thumbs.db
 *.log
+
+# Mode local sans Docker (infra/local/) : journaux, données (pièces KYC, Kafka), état
+infra/local/logs/
+infra/local/data/
+infra/local/pids.txt
+infra/local/kafka-server.properties

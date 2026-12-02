@@ -22,7 +22,7 @@ class RoutesConfigTests {
         List<Route> routes = routeLocator.getRoutes().collectList().block();
 
         assertThat(routes).extracting(Route::getId)
-                .containsExactlyInAnyOrder("identity", "identity-jwks", "financial-coach",
+                .containsExactlyInAnyOrder("identity", "identity-jwks", "financial-coach-ai", "financial-coach",
                         "banking", "banking-v2", "payment", "notification");
     }
 
@@ -34,6 +34,7 @@ class RoutesConfigTests {
         assertThat(routes).extracting(Route::getUri).containsExactlyInAnyOrder(
                 URI.create("http://localhost:8081"),
                 URI.create("http://localhost:8081"),
+                URI.create("http://localhost:8086"),   // analyse IA (délai long)
                 URI.create("http://localhost:8086"),
                 URI.create("http://localhost:8082"),
                 URI.create("http://localhost:8082"),
@@ -53,5 +54,17 @@ class RoutesConfigTests {
             assertThat(retry).as("aucune écriture rejouée sur " + route.getId())
                     .doesNotContain("POST").doesNotContain("PUT").doesNotContain("PATCH").doesNotContain("DELETE");
         }
+    }
+
+    /** L'analyse IA passe avant la route générique du Coach, avec son propre circuit (délai long). */
+    @Test
+    void lAnalyseIaADeSaRouteEtSonCircuit() {
+        List<Route> routes = routeLocator.getRoutes().collectList().block();
+        Route ia = routes.stream().filter(r -> r.getId().equals("financial-coach-ai")).findFirst().orElseThrow();
+        Route coach = routes.stream().filter(r -> r.getId().equals("financial-coach")).findFirst().orElseThrow();
+
+        assertThat(ia.getOrder()).isLessThan(coach.getOrder());
+        assertThat(ia.getPredicate().toString()).contains("/api/v1/coach/analyze-budget");
+        assertThat(ia.getFilters().toString()).contains("financial-coach-ai");
     }
 }

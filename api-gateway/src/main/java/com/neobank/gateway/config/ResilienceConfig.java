@@ -21,12 +21,20 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class ResilienceConfig {
 
+    /** Circuit de l'analyse IA du Coach : mêmes règles, délai plus long (voir RoutesConfig). */
+    public static final String AI_CIRCUIT = "financial-coach-ai";
+
     @Bean
     public Customizer<ReactiveResilience4JCircuitBreakerFactory> circuitBreakerDefaults(ResilienceProperties p) {
-        return factory -> factory.configureDefault(id -> new Resilience4JConfigBuilder(id)
-                .circuitBreakerConfig(circuitBreakerConfig(p))
-                .timeLimiterConfig(timeLimiterConfig(p))
-                .build());
+        return factory -> {
+            factory.configureDefault(id -> new Resilience4JConfigBuilder(id)
+                    .circuitBreakerConfig(circuitBreakerConfig(p))
+                    .timeLimiterConfig(timeLimiterConfig(p))
+                    .build());
+            factory.configure(builder -> builder
+                    .circuitBreakerConfig(circuitBreakerConfig(p))
+                    .timeLimiterConfig(aiTimeLimiterConfig(p)), AI_CIRCUIT);
+        };
     }
 
     /** Public et statique pour pouvoir être vérifié seul dans les tests. */
@@ -50,6 +58,14 @@ public class ResilienceConfig {
     public static TimeLimiterConfig timeLimiterConfig(ResilienceProperties p) {
         return TimeLimiterConfig.custom()
                 .timeoutDuration(Duration.ofMillis(p.timeoutMs()))
+                .cancelRunningFuture(true)
+                .build();
+    }
+
+    /** Délai de l'analyse IA : un modèle de langage met souvent plus de 3 s à répondre. */
+    public static TimeLimiterConfig aiTimeLimiterConfig(ResilienceProperties p) {
+        return TimeLimiterConfig.custom()
+                .timeoutDuration(Duration.ofMillis(p.effectiveAiTimeoutMs()))
                 .cancelRunningFuture(true)
                 .build();
     }

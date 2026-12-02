@@ -28,6 +28,8 @@ Ordre des étapes : **0 → 9**. Chaque étape se termine par un test. Ne passez
 | 8 | Endpoint `inflows` pour le Coach | ✅ | Core Banking 57/57, Coach 57/57 (hors base) | — |
 | 9 | Harmonisation | ✅ | Boot 4.1.2 partout ; tests : Identity 60/60, Core Banking 60/60, Payments 40/40, Coach 61/61, Notification 6/6, gateway 134/134 ; recette gateway E2E 25/25 | `docker compose up` à faire sur un poste avec Docker ; points ouverts n°2 et n°5 |
 
+**Test de bout en bout en local, sans Docker (2026-12-02)** : les 6 services, Kafka 4.4 et PostgreSQL lancés avec `infra/local/start-local.ps1`, puis tout `TESTS-FONCTIONNELS.md` déroulé : **37/37 contrôles réussis**, deux fois (premier démarrage et redémarrage). Le parcours inscription → connexion → compte → virement → solde → notification → coach → dashboard fonctionne en passant uniquement par le gateway. Reste à rejouer ce test avec `docker compose up` (réseau Docker, healthchecks, Redis).
+
 **Tests avec PostgreSQL (2026-12-02)** : tous lancés sur une base PostgreSQL de test temporaire (port 5433, détruite ensuite). Identity 59/59, Core Banking 60/60, Payments 34/34, Coach 61/61, Notification 6/6. Les migrations Flyway de chaque service passent sur une base vide (dont V6 de Payments). Trois tests réparés au passage : `TransferIntegrationTest` de Core Banking (propriétés de test qui se référençaient elles-mêmes, et numéros de compte de 43 caractères pour une colonne de 34), `ExpensiveOperationRateLimitTest` du Coach (étape 8). Restent non lancés : `RateLimitIntegrationTests` du gateway (Redis requis) et le démarrage de bout en bout avec `docker compose up`.
 
 ---

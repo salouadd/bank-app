@@ -15,6 +15,9 @@ Chaque étape affiche `[OK]` ou `[ECHEC]`. Les commandes sont en **PowerShell** 
 
 ## 0. Démarrer la plateforme
 
+> **Sans Docker ?** Suivre [`infra/local/README.md`](infra/local/README.md) : `infra\local\setup-local.ps1` (une fois) puis
+> `infra\local\start-local.ps1` remplacent ce bloc. Le reste du guide est identique, sauf les deux commandes signalées « mode local ».
+
 Prérequis : Docker Desktop lancé, Git Bash installé (pour les scripts `.sh`).
 
 ```powershell
@@ -47,11 +50,20 @@ function Invoke-Api {
     if ($null -ne $Body) { $p.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 10)) }
     try {
         $r = Invoke-WebRequest @p
-        $status = [int]$r.StatusCode; $raw = $r.Content; $hdr = $r.Headers
+        # Octets décodés en UTF-8 : sans "charset" dans la réponse, PowerShell 5.1 abîmerait les accents
+        $status = [int]$r.StatusCode; $raw = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()); $hdr = $r.Headers
     } catch {
         $resp = $_.Exception.Response
         if (-not $resp) { throw }                       # gateway injoignable : vraie erreur
-        $status = [int]$resp.StatusCode; $raw = $_.ErrorDetails.Message; $hdr = $resp.Headers
+        $status = [int]$resp.StatusCode; $hdr = $resp.Headers
+        # Corps de l'erreur lu directement : ErrorDetails reste vide pour une réponse "chunked" (PowerShell 5.1)
+        $raw = $null
+        try {
+            $flux = $resp.GetResponseStream()
+            if ($flux.CanSeek) { $flux.Position = 0 }
+            $raw = (New-Object IO.StreamReader($flux, [Text.Encoding]::UTF8)).ReadToEnd()
+        } catch { }
+        if (-not $raw) { $raw = $_.ErrorDetails.Message }
     }
     $json = $null
     if ($raw) { try { $json = $raw | ConvertFrom-Json } catch { } }
@@ -111,6 +123,8 @@ Test-Step "E-mail en double refusé (409 EMAIL_ALREADY_EXISTS)" ($r.Status -eq 4
 ```powershell
 bash infra/make-admin.sh $adminEmail
 ```
+
+Mode local (sans Docker) : `powershell -ExecutionPolicy Bypass -File infra\local\make-admin-local.ps1 -Email $adminEmail`
 
 ---
 
@@ -306,11 +320,14 @@ $r = Invoke-Api GET "/api/accounts/me" -Token $aliceToken -Headers @{ "X-User-Id
 Test-Step "X-User-Id envoyé par le client ignoré (Alice voit SES comptes)" (@($r.Body).customerId -notcontains $bobId) $r.Raw
 ```
 
-Le même `traceId` se retrouve dans les logs de chaque service traversé :
+Le `traceId` se retrouve dans les logs : le gateway journalise chaque requête ; un service n'écrit une ligne
+(avec ce `traceId`) que lorsqu'il a quelque chose à journaliser (erreur, opération), pas pour une simple lecture réussie :
 
 ```powershell
 docker compose logs --no-log-prefix 2>$null | Select-String "test-e2e-$run" | Select-Object -First 10
 ```
+
+Mode local : `Select-String -Path infra\local\logs\*.log -Pattern "test-e2e-$run" | Select-Object -First 10`
 
 ---
 

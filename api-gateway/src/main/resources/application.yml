@@ -73,6 +73,8 @@ gateway:
     failure-rate-percent: ${RESILIENCE_FAILURE_RATE:50}  # % d'échecs qui ouvre le circuit
     open-seconds: ${RESILIENCE_OPEN_SECONDS:10}          # durée pendant laquelle le circuit reste ouvert (503 immédiat)
     half-open-calls: ${RESILIENCE_HALF_OPEN_CALLS:3}     # appels d'essai avant de refermer le circuit
+    # Seule exception au délai de 3 s : l'analyse IA du Coach attend un modèle de langage (plusieurs secondes)
+    ai-timeout-ms: ${RESILIENCE_AI_TIMEOUT_MS:30000}
 
 # Connexion TCP vers les services aval : un hôte injoignable est détecté en 1 s au lieu d'attendre le délai complet
 spring.cloud.gateway.server.webflux.httpclient.connect-timeout: 1000
