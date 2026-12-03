@@ -240,7 +240,7 @@ $config = [ordered]@{
         NOTIFICATION_SERVICE_URL    = 'http://localhost:8084'
         FINANCIAL_COACH_SERVICE_URL = 'http://localhost:8086'
         RATE_LIMIT_ENABLED          = 'false'              # pas de Redis en local
-        ADMIN_PATHS                 = '/api/accounts,/api/accounts/*/status,/api/accounts/*/deposit,/api/accounts/*/withdraw'
+        ADMIN_PATHS                 = '/api/accounts,/api/accounts/*/status,/api/accounts/*/deposit,/api/accounts/*/withdraw,/api/users/admin,/api/users/admin/**'
         CORS_ALLOWED_ORIGINS        = 'http://localhost:3000,http://localhost:5173'
     }
 }

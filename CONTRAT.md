@@ -105,6 +105,7 @@ Le client n'appelle **que** le gateway. Colonne « Reçu par le service » = che
 | `GET /api/users/me` → `{id, email, role, status, firstName, lastName, createdAt}` | `/users/me` | USER, ADMIN | ✅ |
 | `POST /api/kyc/upload` (multipart, 10 Mo max) | `/kyc/upload` | USER | ✅ |
 | `GET /api/kyc/documents` | `/kyc/documents` | USER | ✅ |
+| `GET /api/users/admin` → liste de `{id, email, role, status, firstName, lastName, createdAt}`, plus récents d'abord | `/users/admin` | **ADMIN** (gateway et service) | ✅ |
 | `GET /api/kyc/admin/pending` | `/kyc/admin/pending` | ADMIN | ✅ |
 | `PUT /api/kyc/admin/documents/{id}/verify` | idem sans `/api` | ADMIN | ✅ |
 | `PUT /api/kyc/admin/documents/{id}/reject` | idem sans `/api` | ADMIN | ✅ |

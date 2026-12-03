@@ -17,6 +17,8 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.UUID;
 import java.sql.SQLException;
 
@@ -132,5 +134,25 @@ class UserServiceTest {
                 () -> userService.register(request));
 
         verify(profileRepository, never()).save(any());
+    }
+
+    @Test
+    void listUsersReturnsNewestFirstWithProfileNames() {
+        User older = User.builder().id(UUID.randomUUID()).email("old@example.com").role(Role.ROLE_USER)
+                .status(UserStatus.ACTIVE).createdAt(OffsetDateTime.now().minusDays(2)).build();
+        User newer = User.builder().id(UUID.randomUUID()).email("new@example.com").role(Role.ROLE_USER)
+                .status(UserStatus.PENDING_KYC).createdAt(OffsetDateTime.now()).build();
+        com.neobank.identityservice.model.Profile profile = com.neobank.identityservice.model.Profile.builder()
+                .user(newer).firstName("Ada").lastName("Lovelace").build();
+
+        when(userRepository.findAll()).thenReturn(List.of(older, newer));
+        when(profileRepository.findAll()).thenReturn(List.of(profile));
+
+        List<UserResponse> users = userService.listUsers();
+
+        assertEquals(List.of("new@example.com", "old@example.com"),
+                users.stream().map(UserResponse::getEmail).toList());
+        assertEquals("Ada", users.get(0).getFirstName());
+        assertEquals(null, users.get(1).getFirstName());
     }
 }

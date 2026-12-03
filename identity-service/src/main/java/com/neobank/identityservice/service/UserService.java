@@ -18,6 +18,12 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.dao.DataIntegrityViolationException;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
@@ -78,6 +84,34 @@ public class UserService {
                 .lastName(profile.getLastName())
                 .createdAt(savedUser.getCreatedAt())
                 .build();
+    }
+
+    /**
+     * Liste des utilisateurs pour l'espace d'administration, du plus récent au plus ancien.
+     * Seules les données d'annuaire sont exposées (jamais le hash du mot de passe ni les données civiles détaillées).
+     */
+    @Transactional(readOnly = true)
+    public List<UserResponse> listUsers() {
+        // Une seule requête pour les profils, indexés par utilisateur (évite une requête par utilisateur)
+        Map<UUID, Profile> profiles = profileRepository.findAll().stream()
+                .collect(Collectors.toMap(profile -> profile.getUser().getId(), Function.identity()));
+
+        return userRepository.findAll().stream()
+                .sorted(Comparator.comparing(User::getCreatedAt,
+                        Comparator.nullsLast(Comparator.reverseOrder())))
+                .map(user -> {
+                    Profile profile = profiles.get(user.getId());
+                    return UserResponse.builder()
+                            .id(user.getId())
+                            .email(user.getEmail())
+                            .role(user.getRole())
+                            .status(user.getStatus())
+                            .firstName(profile != null ? profile.getFirstName() : null)
+                            .lastName(profile != null ? profile.getLastName() : null)
+                            .createdAt(user.getCreatedAt())
+                            .build();
+                })
+                .toList();
     }
 
     private boolean isNormalizedEmailConflict(DataIntegrityViolationException exception) {

@@ -31,7 +31,8 @@ class ApiGatewayApplicationTests {
         assertThat(properties.security().issuer()).isEqualTo("identity-service");
         assertThat(properties.security().jwksUri())
                 .hasToString("http://localhost:8081/.well-known/jwks.json");
-        assertThat(properties.security().adminPaths()).containsExactly("/api/accounts", "/api/accounts/*/status", "/api/accounts/*/deposit", "/api/accounts/*/withdraw");
+        assertThat(properties.security().adminPaths()).containsExactly("/api/accounts", "/api/accounts/*/status", "/api/accounts/*/deposit", "/api/accounts/*/withdraw",
+                "/api/users/admin", "/api/users/admin/**");
     }
 
     @Test

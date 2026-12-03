@@ -6,8 +6,9 @@
 #   3. docker compose up -d --build
 #
 # Règles :
-#   - Seul api-gateway publie un port sur la machine (8080). Les autres services ne sont joignables
-#     que depuis le réseau "backend" : c'est ce qui empêche de contourner le gateway et ses contrôles JWT.
+#   - api-gateway (8080) reste publié pour les tests/Postman et frontend (3000) pour l'interface.
+#     La cible finale est de ne publier que le port du frontend.
+#   - Les services métier ne sont joignables que depuis le réseau "backend" : le gateway reste leur seul point d'entrée.
 #   - Entre conteneurs, on utilise "http://<nom-du-service>:<port-interne>", jamais localhost.
 
 name: neobank
@@ -187,11 +188,25 @@ services:
       FINANCIAL_COACH_SERVICE_URL: http://financial-coach-service:8086
       REDIS_HOST: redis
       REDIS_PORT: "6379"
-      ADMIN_PATHS: /api/accounts,/api/accounts/*/status,/api/accounts/*/deposit,/api/accounts/*/withdraw
+      ADMIN_PATHS: /api/accounts,/api/accounts/*/status,/api/accounts/*/deposit,/api/accounts/*/withdraw,/api/users/admin,/api/users/admin/**
       CORS_ALLOWED_ORIGINS: http://localhost:3000,http://localhost:5173
+      RATE_LIMIT_TRUSTED_PROXIES: "1"
     depends_on:
       redis: { condition: service_healthy }
       identity-service: { condition: service_healthy }     # clés publiques JWKS disponibles
+
+  frontend:
+    <<: *service
+    build: ./frontend
+    ports:
+      - "3000:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      api-gateway: { condition: service_healthy }
 
 volumes:
   pgdata:

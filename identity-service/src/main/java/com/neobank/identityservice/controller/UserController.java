@@ -23,6 +23,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.List;
+
 @RestController
 @RequestMapping("/users")
 @RequiredArgsConstructor
@@ -69,5 +71,13 @@ public class UserController {
                 .build();
 
         return ResponseEntity.ok(response);
+    }
+
+    @GetMapping("/admin")
+    @Operation(summary = "Lister les utilisateurs",
+            description = "Réservé au rôle ADMIN. Annuaire des comptes, du plus récent au plus ancien.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    public ResponseEntity<List<UserResponse>> listUsers() {
+        return ResponseEntity.ok(userService.listUsers());
     }
 }

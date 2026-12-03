@@ -5,6 +5,7 @@ _a_supprimer/
 .env
 .env.*
 !.env.example
+!frontend/.env.example
 infra/keys/
 *.pem
 *.p12

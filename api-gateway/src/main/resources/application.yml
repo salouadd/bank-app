@@ -42,7 +42,7 @@ gateway:
     # Clé publique d'Identity au format JWKS ; par défaut déduite de l'adresse d'Identity
     jwks-uri: ${JWKS_URI:${IDENTITY_SERVICE_URL:http://localhost:8081}/.well-known/jwks.json}
     # Routes réservées aux ADMIN, séparées par des virgules (CONTRAT.md §4.2) : liste/création de comptes, statut, dépôt, retrait
-    admin-paths: ${ADMIN_PATHS:/api/accounts,/api/accounts/*/status,/api/accounts/*/deposit,/api/accounts/*/withdraw}
+    admin-paths: ${ADMIN_PATHS:/api/accounts,/api/accounts/*/status,/api/accounts/*/deposit,/api/accounts/*/withdraw,/api/users/admin,/api/users/admin/**}
   # Rate limiting par IP (B5). Compteurs dans Redis ; si Redis tombe, le gateway laisse passer (fail-open).
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}

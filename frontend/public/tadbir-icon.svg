@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Symbole Tadbir (« ت ») redessiné d'après tadbir-logo.png, sur pastille crème pour rester lisible en onglet clair ou sombre -->
+  <rect width="64" height="64" rx="14" fill="#F4EFE6"/>
+  <g transform="translate(32 34) scale(0.12) translate(-274.5 -271.5)">
+    <path fill="#1B1612" d="M77 206h78v137h240v-60h77v138H77z"/>
+    <path fill="#B54A1E" d="M221 122l45 45-45 45-45-45zM328 122l45 45-45 45-45-45z"/>
+  </g>
+</svg>
