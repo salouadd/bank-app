@@ -28,10 +28,11 @@ import { AdminAccountsPage } from './features/admin/AdminAccountsPage'
 import { AdminKycPage } from './features/admin/AdminKycPage'
 import { AdminDashboardPage } from './features/admin/AdminDashboardPage'
 import { AdminUsersPage } from './features/admin/AdminUsersPage'
+import { LandingPage } from './pages/LandingPage'
 
 function HomeRedirect() {
   const { isAuthenticated, user } = useAuth()
-  if (!isAuthenticated) return <Navigate to="/login" replace />
+  if (!isAuthenticated) return <LandingPage />
   return <Navigate to={user?.role === 'ROLE_ADMIN' ? '/admin' : '/dashboard'} replace />
 }
 
