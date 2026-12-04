@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Arrête tout ce que start-local.ps1 a lancé (les 6 services et Kafka). Les données restent
+    Arrête tout ce que start-local.ps1 a lancé (les 6 services, Kafka et Redis). Les données restent
     (bases PostgreSQL, infra\local\data\). PostgreSQL lui-même n'est pas arrêté.
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File infra\local\stop-local.ps1
@@ -30,6 +30,7 @@ if (Test-Path $FichierPids) {
 Start-Sleep -Seconds 1
 $encore = @($Services | Where-Object { Test-Port $_.Port })
 if (Test-Port 9092) { $encore += @{ Nom = 'kafka'; Port = 9092 } }
+if (Test-Port 6379) { $encore += @{ Nom = 'redis'; Port = 6379 } }
 if ($encore.Count -gt 0) {
     Write-Host "`nPorts encore occupés (processus lancés autrement ?) : $(($encore | ForEach-Object { "$($_.Nom) ($($_.Port))" }) -join ', ')" -ForegroundColor Yellow
     Write-Host "Pour trouver le processus : netstat -ano | findstr :<port>   puis   taskkill /PID <pid> /F"

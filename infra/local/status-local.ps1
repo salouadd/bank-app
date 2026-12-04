@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Affiche l'état de la plateforme locale : Kafka et chaque service (prêt ou non).
+    Affiche l'état de la plateforme locale : Kafka, Redis et chaque service (prêt ou non).
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File infra\local\status-local.ps1
 #>
@@ -9,6 +9,7 @@
 $etat = { param($ok) if ($ok) { 'OK' } else { '--' } }
 Write-Host ("{0,-25} {1,-6} {2}" -f 'Composant', 'Port', 'État')
 Write-Host ("{0,-25} {1,-6} {2}" -f 'kafka', 9092, (& $etat (Test-Port 9092)))
+Write-Host ("{0,-25} {1,-6} {2}" -f 'redis', 6379, (& $etat (Test-Port 6379)))
 foreach ($s in $Services) {
     if ($s.Nom -eq 'api-gateway') { $url = "http://localhost:$($s.Port)/healthz" }
     else { $url = "http://localhost:$($s.Port)/actuator/health/readiness" }

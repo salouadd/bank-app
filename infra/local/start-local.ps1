@@ -11,7 +11,8 @@
     3. Démarrage dans l'ordre, chacun attendu jusqu'à "prêt" (/actuator/health/readiness, /healthz pour le gateway) :
        Identity -> Core Banking -> Payments, Notification, Coach -> gateway.
     Chaque service tourne en arrière-plan ; journaux dans infra\local\logs\<service>.log.
-    Différence avec Docker : pas de Redis, le gateway tourne avec RATE_LIMIT_ENABLED=false (pas de limite de débit).
+    Redis (limite de débit du gateway) depuis -RedisHome s'il y est installé : le gateway tourne alors avec
+    RATE_LIMIT_ENABLED=true comme sous Docker. Sans Redis (ou avec -NoRedis), RATE_LIMIT_ENABLED=false.
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File infra\local\start-local.ps1
@@ -22,6 +23,8 @@ param(
     [string]$KafkaHome = 'C:\kafka',
     [switch]$SkipBuild,
     [switch]$NoKafka,           # pour un essai sans Kafka : tout marche sauf les notifications
+    [string]$RedisHome = 'C:\redis',
+    [switch]$NoRedis,           # sans Redis : pas de limite de débit dans le gateway
     [string]$PgHost = 'localhost',
     [int]$PgPort = 5432,
     [int]$TimeoutSecondes = 180
@@ -142,6 +145,43 @@ if ($NoKafka) {
     Write-Ok "Kafka prêt sur $kafka"
 }
 
+# ------------------------------------------------------------------ 1 bis. Redis (limite de débit du gateway)
+$redisServeur = Join-Path $RedisHome 'redis-server.exe'
+$rateLimit = 'false'
+if ($NoRedis) {
+    Write-Etape "Redis : ignoré (-NoRedis) ; pas de limite de débit"
+} elseif (Test-Port 6379) {
+    Write-Etape "Redis"
+    Write-Ok "Redis tourne déjà sur 127.0.0.1:6379"
+    $rateLimit = 'true'
+} elseif (-not (Test-Path $redisServeur)) {
+    Write-Etape "Redis : absent de $RedisHome ; pas de limite de débit (voir infra\local\README.md)"
+} else {
+    Write-Etape "Redis ($RedisHome)"
+    $dossierRedis = Join-Path $Donnees 'redis'
+    New-Item -ItemType Directory -Force -Path $dossierRedis | Out-Null
+    # Même rôle que le service "redis" du Compose : compteurs éphémères, joignable seulement depuis cette machine
+    $confRedis = Join-Path $dossierRedis 'redis.conf'
+    @(
+        'bind 127.0.0.1',
+        'port 6379',
+        'protected-mode yes',
+        'save ""',
+        'appendonly no'
+    ) | Set-Content -Path $confRedis -Encoding ASCII
+    # Chemin relatif : ce Redis (compilé avec msys2) ne lit pas les chemins Windows absolus ; il tourne dans
+    # son dossier de données, qui est aussi son répertoire de travail ("dir" par défaut)
+    $pr = Start-EnFond -Nom 'redis' -Fichier $redisServeur -Dossier $dossierRedis -Arguments @('redis.conf')
+    $fin = (Get-Date).AddSeconds(20)
+    while (-not (Test-Port 6379) -and (Get-Date) -lt $fin -and -not $pr.HasExited) { Start-Sleep -Milliseconds 500 }
+    if (-not (Test-Port 6379)) {
+        Get-Content (Join-Path $Logs 'redis.log') -Tail 25 -ErrorAction SilentlyContinue | Out-Host
+        throw "Redis n'a pas démarré (journal : infra\local\logs\redis.log)"
+    }
+    Write-Ok "Redis prêt sur 127.0.0.1:6379"
+    $rateLimit = 'true'
+}
+
 # ------------------------------------------------------------------ 2. Construction
 if ($SkipBuild) {
     Write-Etape "Construction : ignorée (-SkipBuild)"
@@ -239,7 +279,9 @@ $config = [ordered]@{
         PAYMENT_SERVICE_URL         = 'http://localhost:8083'
         NOTIFICATION_SERVICE_URL    = 'http://localhost:8084'
         FINANCIAL_COACH_SERVICE_URL = 'http://localhost:8086'
-        RATE_LIMIT_ENABLED          = 'false'              # pas de Redis en local
+        RATE_LIMIT_ENABLED          = $rateLimit           # 'true' seulement si Redis répond
+        REDIS_HOST                  = '127.0.0.1'
+        REDIS_PORT                  = '6379'
         ADMIN_PATHS                 = '/api/accounts,/api/accounts/*/status,/api/accounts/*/deposit,/api/accounts/*/withdraw,/api/users/admin,/api/users/admin/**'
         CORS_ALLOWED_ORIGINS        = 'http://localhost:3000,http://localhost:5173'
     }

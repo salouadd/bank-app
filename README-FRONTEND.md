@@ -199,8 +199,8 @@ Développement (`npm run dev`, port 5173) — `vite.config.ts` :
 (Le gateway autorise déjà l'origine http://localhost:5173 en CORS, mais avec le proxy les appels restent sur la même origine.)
 
 Dockerfile multi-stage :
-- Étape build : `node:20-alpine`, `npm ci`, `npm run build`.
-- Étape finale : `nginxinc/nginx-unprivileged:1.27-alpine` (utilisateur non root), on copie `dist/` et `nginx.conf`, `EXPOSE 8080`.
+- Étape build : `node:24-alpine`, `npm ci`, `npm run build`.
+- Étape finale : `nginxinc/nginx-unprivileged:1.30-alpine` (utilisateur non root), on copie `dist/` et `nginx.conf`, `EXPOSE 8080`.
 - `HEALTHCHECK` (wget sur http://127.0.0.1:8080/).
 - `.dockerignore` : node_modules, dist, .env*, .git, coverage.
 

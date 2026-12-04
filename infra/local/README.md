@@ -7,8 +7,9 @@ Le guide [`TESTS-FONCTIONNELS.md`](../../TESTS-FONCTIONNELS.md) s'applique ensui
 | Script | Rôle | Quand |
 |---|---|---|
 | `setup-local.ps1` | vérifie `.env`, génère les clés JWT, crée les 5 bases et leurs utilisateurs dans votre PostgreSQL | une fois (relançable sans risque) |
-| `start-local.ps1` | démarre Kafka, construit et démarre les 6 services dans l'ordre, attend qu'ils soient prêts | à chaque séance |
-| `status-local.ps1` | affiche l'état de Kafka et de chaque service | à tout moment |
+| `start-local.ps1` | démarre Kafka et Redis, construit et démarre les 6 services dans l'ordre, attend qu'ils soient prêts | à chaque séance |
+| `status-local.ps1` | affiche l'état de Kafka, de Redis et de chaque service | à tout moment |
+| `kafka-ui-local.ps1` | démarre Kafbat UI, l'interface web de Kafka, sur <http://localhost:8090> (facultatif) | quand on veut voir les messages Kafka |
 | `make-admin-local.ps1` | donne le rôle ADMIN à un utilisateur inscrit (remplace `infra/make-admin.sh`) | une fois par admin |
 | `stop-local.ps1` | arrête tout ce que `start-local.ps1` a lancé | en fin de séance |
 
@@ -27,8 +28,17 @@ Le guide [`TESTS-FONCTIONNELS.md`](../../TESTS-FONCTIONNELS.md) s'applique ensui
    Move-Item kafka_2.13-4.4.0 C:\kafka
    ```
    (Autre dossier possible : passer `-KafkaHome <dossier>` à `start-local.ps1`.)
-4. **`.env`** rempli à la racine (le même que pour Docker : `Copy-Item .env.example .env`, puis les mots de passe).
-5. **Git for Windows** (pour générer les clés JWT si elles n'existent pas encore).
+4. **Redis** (facultatif, pour la limite de débit du gateway) : télécharger
+   `Redis-<version>-Windows-x64-msys2.zip` sur <https://github.com/redis-windows/redis-windows/releases>
+   et le décompresser pour obtenir `C:\redis\redis-server.exe` (installé ici : Redis 8.12.0).
+   Sans Redis, la plateforme démarre quand même, sans limite de débit.
+   (Autre dossier possible : passer `-RedisHome <dossier>` à `start-local.ps1`.)
+5. **Kafbat UI** (facultatif, interface web de Kafka) : télécharger `api-v<version>.jar` sur
+   <https://github.com/kafbat/kafka-ui/releases> et l'enregistrer sous `C:\kafka-ui\kafka-ui.jar` (installé ici : v1.5.1).
+   Cette version exige **Java 25** : décompresser un JRE Temurin 25 (zip, <https://adoptium.net>) dans
+   `C:\kafka-ui\jre` ; le script l'utilise, et le Java 21 des services reste inchangé.
+6. **`.env`** rempli à la racine (le même que pour Docker : `Copy-Item .env.example .env`, puis les mots de passe).
+7. **Git for Windows** (pour générer les clés JWT si elles n'existent pas encore).
 
 ## Utilisation
 
@@ -54,6 +64,8 @@ Options utiles de `start-local.ps1` :
 | `-SkipBuild` | réutilise les jars déjà construits (à éviter si vous avez modifié du code) |
 | `-KafkaHome D:\outils\kafka` | Kafka ailleurs que dans `C:\kafka` |
 | `-NoKafka` | sans Kafka : tout marche sauf les notifications |
+| `-RedisHome D:\outils\redis` | Redis ailleurs que dans `C:\redis` |
+| `-NoRedis` | sans Redis : pas de limite de débit dans le gateway |
 | `-PgPort 5433` | PostgreSQL sur un autre port (même option pour `setup-local.ps1` et `make-admin-local.ps1`) |
 
 ## Différences avec Docker
@@ -62,7 +74,7 @@ Options utiles de `start-local.ps1` :
 |---|---|---|
 | Adresses entre services | `http://identity-service:8081`... | `http://localhost:8081`... |
 | Ports des services | seul 8080 publié | **tous** joignables sur la machine (8081 à 8086) : on peut contourner le gateway, à ne faire que pour déboguer |
-| Limite de débit du gateway | oui (Redis) | **non** (`RATE_LIMIT_ENABLED=false`, pas de Redis) |
+| Limite de débit du gateway | oui (Redis) | oui si Redis est dans `C:\redis` (sinon `RATE_LIMIT_ENABLED=false`) ; compteurs effacés : `C:\redis\redis-cli.exe FLUSHALL` |
 | Logs | JSON | texte, avec `[traceId]`, dans `infra\local\logs\<service>.log` |
 | Pièces KYC | volume Docker | `infra\local\data\kyc\` (hors Git) |
 | Premier admin | `sh infra/make-admin.sh <email>` | `infra\local\make-admin-local.ps1 -Email <email>` |

@@ -1,4 +1,5 @@
-FROM node:20-alpine AS build
+# Node 24 : version LTS maintenue (Node 20 n'est plus maintenu depuis avril 2026)
+FROM node:24-alpine AS build
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -6,7 +7,8 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine
+# Branche stable de nginx (1.30), utilisateur non root
+FROM nginxinc/nginx-unprivileged:1.30-alpine
 
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/nginx.conf
