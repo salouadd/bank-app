@@ -2,10 +2,10 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
 COPY pom.xml .
-RUN mvn -q dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler.count=10 -Daether.transport.http.retryHandler.count=10 -Daether.connector.basic.threads=2 -q dependency:go-offline
 COPY src src
 # Tests run in the Jenkins pipeline, not here
-RUN mvn -q package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler.count=10 -Daether.transport.http.retryHandler.count=10 -Daether.connector.basic.threads=2 -q package -DskipTests
 
 # ---- Stage 2: small runtime image ----
 FROM eclipse-temurin:21-jre

@@ -3,11 +3,11 @@ FROM maven:3.10.0-eclipse-temurin-21-alpine AS build
 WORKDIR /workspace
 
 COPY pom.xml .
-RUN mvn -B -ntp dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler.count=10 -Daether.transport.http.retryHandler.count=10 -Daether.connector.basic.threads=2 -B -ntp dependency:go-offline
 
 COPY src ./src
 # Les tests tournent dans la CI (TransferIntegrationTest a besoin de PostgreSQL), pas pendant docker build
-RUN mvn -B -ntp package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler.count=10 -Daether.transport.http.retryHandler.count=10 -Daether.connector.basic.threads=2 -B -ntp package -DskipTests
 
 FROM eclipse-temurin:21-jre-noble
 

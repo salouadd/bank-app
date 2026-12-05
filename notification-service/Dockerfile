@@ -4,7 +4,7 @@ WORKDIR /app
 COPY pom.xml .
 COPY src ./src
 # retryHandler : relance un téléchargement interrompu (réseau instable)
-RUN mvn -q -Dmaven.wagon.http.retryHandler.count=5 clean package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler.count=10 -Daether.transport.http.retryHandler.count=10 -Daether.connector.basic.threads=2 -q -Dmaven.wagon.http.retryHandler.count=5 clean package -DskipTests
 
 # ---- Étape 2 : runtime ----
 FROM eclipse-temurin:21-jre

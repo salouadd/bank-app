@@ -12,11 +12,11 @@ WORKDIR /workspace
 
 # Cache des dépendances Maven : recopié seulement si pom.xml change
 COPY pom.xml .
-RUN mvn -q -B dependency:go-offline -DskipTests
+RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler.count=10 -Daether.transport.http.retryHandler.count=10 -Daether.connector.basic.threads=2 -q -B dependency:go-offline -DskipTests
 
 # Sources puis packaging (tests déjà validés en B8/B9 ; on ne les rejoue pas ici)
 COPY src ./src
-RUN mvn -q -B package -DskipTests \
+RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler.count=10 -Daether.transport.http.retryHandler.count=10 -Daether.connector.basic.threads=2 -q -B package -DskipTests \
  && mv target/api-gateway-*.jar target/app.jar
 
 # -----------------------------------------------------------------------------
