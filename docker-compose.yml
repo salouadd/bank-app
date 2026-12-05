@@ -114,7 +114,7 @@ services:
       - kyc_data:/app/uploads
     read_only: true
     tmpfs:
-      - /tmp/app:rw,noexec,nosuid,size=64m
+      - /tmp/app:rw,noexec,nosuid,size=64m,mode=1777
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     depends_on:
