@@ -204,6 +204,26 @@ services:
       redis: { condition: service_healthy }
       identity-service: { condition: service_healthy }     # clés publiques JWKS disponibles
 
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    restart: unless-stopped
+    networks: [ backend ]
+    ports:
+      - "127.0.0.1:8085:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: neobank
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on:
+      kafka: { condition: service_started }
+
+  redisinsight:
+    image: redis/redisinsight:latest
+    restart: unless-stopped
+    networks: [ backend ]
+    ports:
+      - "127.0.0.1:5540:5540"
+    depends_on:
+      redis: { condition: service_healthy }
   frontend:
     <<: *service
     build: ./frontend

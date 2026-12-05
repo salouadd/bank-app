@@ -1,0 +1,33 @@
+# Outils d'observation (développement local uniquement) : interfaces web pour Kafka et Redis.
+#
+# Démarrage (depuis la racine, plateforme déjà lancée) :
+#   docker compose -f docker-compose.yml -f docker-compose.tools.yml up -d kafka-ui redisinsight
+# Arrêt :
+#   docker compose -f docker-compose.yml -f docker-compose.tools.yml stop kafka-ui redisinsight
+#
+# Ports publiés sur 127.0.0.1 seulement : inaccessibles depuis le reste du réseau.
+#   Kafka UI      http://localhost:8085
+#   RedisInsight  http://localhost:5540   (ajouter la base : hôte "redis", port 6379)
+
+services:
+
+  kafka-ui:
+    image: provectuslabs/kafka-ui:latest
+    restart: unless-stopped
+    networks: [backend]
+    ports:
+      - "127.0.0.1:8085:8080"
+    environment:
+      KAFKA_CLUSTERS_0_NAME: neobank
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    depends_on:
+      kafka: { condition: service_started }
+
+  redisinsight:
+    image: redis/redisinsight:latest
+    restart: unless-stopped
+    networks: [backend]
+    ports:
+      - "127.0.0.1:5540:5540"
+    depends_on:
+      redis: { condition: service_healthy }
