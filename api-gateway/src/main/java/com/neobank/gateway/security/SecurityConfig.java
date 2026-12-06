@@ -47,6 +47,12 @@ public class SecurityConfig {
     /** Routes publiques (CONTRAT.md §4.1) : inscription et connexion. Pas de refresh token. */
     public static final String[] PUBLIC_POST_PATHS = {"/api/users/register", "/api/users/login"};
 
+    /**
+     * Lectures publiques (CONTRAT.md §4.8) : l'app mobile demande s'il existe une mise à jour, éventuellement
+     * obligatoire, avant même que l'utilisateur se connecte. Seules les métadonnées d'une version publiée sortent.
+     */
+    public static final String[] PUBLIC_GET_PATHS = {"/api/releases/check-update"};
+
     /** Chaîne de filtres : qui a le droit d'appeler quoi, et comment on répond aux refus. */
     @Bean
     public SecurityWebFilterChain securityWebFilterChain(ServerHttpSecurity http, GatewayProperties properties) {
@@ -78,8 +84,15 @@ public class SecurityConfig {
                     // 3. JWKS Identity et sonde dédiée : aucune donnée sensible n'est exposée.
                     exchanges.pathMatchers(HttpMethod.GET, "/.well-known/jwks.json").permitAll();
                     exchanges.pathMatchers(HttpMethod.GET, "/healthz").permitAll();
+                    exchanges.pathMatchers(HttpMethod.GET, PUBLIC_GET_PATHS).permitAll();
                     // 4. Seules les routes métier Coach sont réservées aux utilisateurs.
                     exchanges.pathMatchers("/api/v1/coach/**").hasRole("USER");
+                    // 4b. Gestion des versions de l'app mobile (CONTRAT.md §4.8) : fixée ici et non dans ADMIN_PATHS,
+                    //     pour qu'une variable d'environnement incomplète ne puisse pas l'ouvrir aux utilisateurs.
+                    exchanges.pathMatchers(HttpMethod.GET, "/api/releases", "/api/releases/").hasRole("ADMIN");
+                    exchanges.pathMatchers(HttpMethod.POST, "/api/releases", "/api/releases/").hasRole("ADMIN");
+                    exchanges.pathMatchers(HttpMethod.PATCH, "/api/releases/*/publish", "/api/releases/*/revoke")
+                            .hasRole("ADMIN");
                     // 5. Toutes les routes Actuator et les routes de supervision requièrent ADMIN.
                     exchanges.pathMatchers("/actuator/**").hasRole("ADMIN");
                     if (!adminPaths.isEmpty()) {

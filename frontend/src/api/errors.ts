@@ -107,6 +107,7 @@ const codeMessages: Record<string, string> = {
   IDEMPOTENCY_CONFLICT: 'Cette opération est en conflit avec une demande précédente.',
   INSUFFICIENT_FUNDS: 'Solde insuffisant.',
   INTERNAL_ERROR: 'Une erreur est survenue. Réessayez plus tard.',
+  INVALID_APK: 'Ce fichier APK a été refusé par le contrôle de sécurité.',
   NETWORK_ERROR: 'Service momentanément indisponible.',
   NOT_FOUND: 'La ressource demandée est introuvable.',
   PAYLOAD_TOO_LARGE: 'Le fichier ou la demande dépasse la taille maximale autorisée.',

@@ -25,6 +25,7 @@ import {
   type TransferFormOutput,
   type TransferFormValues,
 } from './validation'
+import { newUuid } from '../../lib/uuid'
 
 const fieldClass =
   'w-full rounded-xl border border-white/10 bg-slate-950/70 px-4 py-3 text-sm text-white outline-none transition placeholder:text-slate-500 focus:border-cyan-300/70 focus:ring-2 focus:ring-cyan-300/15'
@@ -362,7 +363,7 @@ function TransferConfirmation({
 }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [idempotencyKey] = useState(() => crypto.randomUUID())
+  const [idempotencyKey] = useState(() => newUuid())
   const mutation = useMutation({
     mutationFn: () => createTransfer(transfer, idempotencyKey),
     onSuccess: async (created) => {

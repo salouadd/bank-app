@@ -71,6 +71,12 @@ public class RoutesConfig {
                         .path("/api/notifications/**")
                         .filters(f -> standardFilters(f, "notification"))
                         .uri(services.notification().toString()))
+                // Release : APK de l'app mobile (CONTRAT.md §4.8). "/api/releases/latest" -> "/releases/latest".
+                // Son propre circuit, avec un délai long : le délai couvre le transfert complet de l'APK.
+                .route(ResilienceConfig.RELEASE_CIRCUIT, r -> r
+                        .path("/api/releases", "/api/releases/**")
+                        .filters(f -> standardFilters(f, ResilienceConfig.RELEASE_CIRCUIT))
+                        .uri(services.release().toString()))
                 .build();
     }
 

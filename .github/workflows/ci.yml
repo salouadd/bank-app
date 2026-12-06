@@ -1,4 +1,4 @@
-# CI commune aux six services (ETAPES.md, étape 9).
+# CI commune aux sept services (ETAPES.md, étape 9).
 # GitHub n'exécute que les workflows du dossier .github/workflows À LA RACINE du dépôt : ceux restés dans les
 # dossiers des services (identity-service/.github, ...) ne tournent pas dans ce monorepo et servent de référence.
 #
@@ -75,6 +75,7 @@ jobs:
           - { service: payment-service,         db: payments_test }
           - { service: notification-service,    db: notification_test }
           - { service: financial-coach-service, db: coach_test }
+          - { service: release-service,         db: release_test }      # tests sans base (APK générés à la volée)
 
     services:
       postgres:

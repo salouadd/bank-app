@@ -272,6 +272,14 @@ $config = [ordered]@{
         GROQ_API_KEY                          = $groq
         SCA_PROVIDER_ENABLED                  = 'false'
     }
+    'release-service' = $jwt + @{
+        SERVER_PORT                   = '8087'
+        SPRING_DATASOURCE_URL         = "$jdbc/release_db"
+        SPRING_DATASOURCE_USERNAME    = 'release'
+        SPRING_DATASOURCE_PASSWORD    = $envs['RELEASE_DB_PASSWORD']
+        RELEASE_STORAGE_ROOT          = 'data'          # release-service/data (ignoré par git)
+        RELEASE_TRUSTED_SIGNER_SHA256 = $(if ($envs['RELEASE_TRUSTED_SIGNER_SHA256']) { $envs['RELEASE_TRUSTED_SIGNER_SHA256'] } else { '' })
+    }
     'api-gateway' = $jwt + @{
         SERVER_PORT                 = '8080'
         IDENTITY_SERVICE_URL        = 'http://localhost:8081'
@@ -279,6 +287,7 @@ $config = [ordered]@{
         PAYMENT_SERVICE_URL         = 'http://localhost:8083'
         NOTIFICATION_SERVICE_URL    = 'http://localhost:8084'
         FINANCIAL_COACH_SERVICE_URL = 'http://localhost:8086'
+        RELEASE_SERVICE_URL         = 'http://localhost:8087'
         RATE_LIMIT_ENABLED          = $rateLimit           # 'true' seulement si Redis répond
         REDIS_HOST                  = '127.0.0.1'
         REDIS_PORT                  = '6379'
@@ -296,7 +305,7 @@ function Start-Neo([string]$Nom) {
 
 Write-Etape "Démarrage des services"
 foreach ($groupe in @(@('identity-service'), @('core-banking-service'),
-                      @('payment-service', 'notification-service', 'financial-coach-service'), @('api-gateway'))) {
+                      @('payment-service', 'notification-service', 'financial-coach-service', 'release-service'), @('api-gateway'))) {
     $lances = @($groupe | ForEach-Object { Start-Neo $_ })     # un groupe démarre en parallèle
     foreach ($l in $lances) { Wait-Pret -Nom $l.Nom -Url $l.Url -Processus $l.Processus }
 }

@@ -64,13 +64,13 @@ class DashboardControllerTests {
     private DashboardController controleur() {
         URI base = URI.create("http://127.0.0.1:" + services.getAddress().getPort());
         return new DashboardController(new GatewayProperties(
-                new GatewayProperties.Services(base, base, base, base, base), null, null, null, null, null));
+                new GatewayProperties.Services(base, base, base, base, base, base), null, null, null, null, null));
     }
 
     private static DashboardController controleurSansService() {
         URI mort = URI.create("http://127.0.0.1:1");   // personne n'écoute : connexion refusée
         return new DashboardController(new GatewayProperties(
-                new GatewayProperties.Services(mort, mort, mort, mort, mort), null, null, null, null, null));
+                new GatewayProperties.Services(mort, mort, mort, mort, mort, mort), null, null, null, null, null));
     }
 
     /** Requête avec un JWT valide (userId = u1, sub = email, role = USER) ; l'en-tête X-User-Id du client est un faux. */

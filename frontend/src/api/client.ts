@@ -1,6 +1,7 @@
 import axios from 'axios'
 import { toApiError } from './errors'
 import { authStorageKey } from '../auth/storage'
+import { newUuid } from '../lib/uuid'
 
 type UnauthorizedHandler = () => void
 
@@ -26,7 +27,7 @@ apiClient.interceptors.request.use((config) => {
 
   config.headers.delete('X-User-Id')
   config.headers.delete('X-User-Role')
-  config.headers.set('X-Trace-Id', crypto.randomUUID())
+  config.headers.set('X-Trace-Id', newUuid())
   return config
 })
 

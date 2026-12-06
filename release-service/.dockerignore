@@ -1,0 +1,6 @@
+.git
+.idea
+.vscode
+*.iml
+.env
+target

@@ -1,0 +1,67 @@
+server:
+  port: ${SERVER_PORT:8087}
+  shutdown: graceful
+  tomcat:
+    # Envoi d'un APK : jusqu'à 150 Mo (le gateway applique la même limite)
+    max-swallow-size: 160MB
+
+spring:
+  application:
+    name: release-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/release_db}
+    username: ${SPRING_DATASOURCE_USERNAME:release}
+    password: ${SPRING_DATASOURCE_PASSWORD}          # aucun mot de passe par défaut : à fournir (.env racine)
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  servlet:
+    multipart:
+      max-file-size: ${RELEASE_MAX_APK_SIZE:150MB}
+      max-request-size: ${RELEASE_MAX_REQUEST_SIZE:151MB}
+      file-size-threshold: 0
+      # Fichiers multipart temporaires sur le volume des APK, pas dans le tmpfs /tmp (64 Mo) du conteneur
+      location: ${RELEASE_UPLOAD_TMP:${java.io.tmpdir}}
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+
+release:
+  storage-root: ${RELEASE_STORAGE_ROOT:data}
+  package-name: ${RELEASE_PACKAGE_NAME:com.neobank.mobile}
+  # Empreintes SHA-256 des certificats de signature acceptés, séparées par des virgules.
+  # Vide = aucun envoi accepté. Obtenir l'empreinte : keytool -list -v -keystore release.jks | grep SHA256
+  trusted-signer-sha256: ${RELEASE_TRUSTED_SIGNER_SHA256:}
+  allow-debuggable: ${RELEASE_ALLOW_DEBUGGABLE:false}
+  min-signature-scheme: ${RELEASE_MIN_SIGNATURE_SCHEME:2}
+
+# JWT émis par identity-service (CONTRAT.md §2). Valeurs par défaut = exécution hors Docker.
+security:
+  jwt:
+    jwks-uri: ${JWKS_URI:http://localhost:8081/.well-known/jwks.json}
+    issuer: ${JWT_ISSUER:identity-service}
+    audience: ${JWT_AUDIENCE:neobank-api}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus   # prometheus : réseau interne uniquement (CONTRAT.md §9)
+  endpoint:
+    health:
+      show-details: never
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+
+logging:
+  pattern:
+    level: "%5p [%X{traceId:-}]"

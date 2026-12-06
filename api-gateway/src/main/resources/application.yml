@@ -36,12 +36,14 @@ gateway:
     financial-coach: ${FINANCIAL_COACH_SERVICE_URL:http://localhost:8086}
     payment: ${PAYMENT_SERVICE_URL:http://localhost:8083}
     notification: ${NOTIFICATION_SERVICE_URL:http://localhost:8084}
+    release: ${RELEASE_SERVICE_URL:http://localhost:8087}
   security:
     issuer: ${JWT_ISSUER:identity-service}   # valeur attendue dans le claim "iss" (contrat §4)
     audience: ${JWT_AUDIENCE:neobank-api}
     # Clé publique d'Identity au format JWKS ; par défaut déduite de l'adresse d'Identity
     jwks-uri: ${JWKS_URI:${IDENTITY_SERVICE_URL:http://localhost:8081}/.well-known/jwks.json}
     # Routes réservées aux ADMIN, séparées par des virgules (CONTRAT.md §4.2) : liste/création de comptes, statut, dépôt, retrait
+    # (les routes d'administration des versions de l'app mobile sont fixées dans SecurityConfig, pas ici)
     admin-paths: ${ADMIN_PATHS:/api/accounts,/api/accounts/*/status,/api/accounts/*/deposit,/api/accounts/*/withdraw,/api/users/admin,/api/users/admin/**}
   # Rate limiting par IP (B5). Compteurs dans Redis ; si Redis tombe, le gateway laisse passer (fail-open).
   rate-limit:
@@ -58,6 +60,7 @@ gateway:
     enabled: ${VALIDATION_ENABLED:true}
     max-body-bytes: ${MAX_BODY_BYTES:1048576}           # 1 Mio pour le JSON
     kyc-max-body-bytes: ${KYC_MAX_BODY_BYTES:10485760}  # 10 Mio pour les pièces justificatives (/api/kyc/**)
+    release-max-body-bytes: ${RELEASE_MAX_BODY_BYTES:158334976}  # 151 Mio : APK de 150 Mio + champs du formulaire (POST /api/releases)
   # Métriques Prometheus sur un port interne, non publié (0 = désactivé)
   metrics:
     port: ${METRICS_PORT:9090}
@@ -75,6 +78,8 @@ gateway:
     half-open-calls: ${RESILIENCE_HALF_OPEN_CALLS:3}     # appels d'essai avant de refermer le circuit
     # Seule exception au délai de 3 s : l'analyse IA du Coach attend un modèle de langage (plusieurs secondes)
     ai-timeout-ms: ${RESILIENCE_AI_TIMEOUT_MS:30000}
+    # Transferts d'APK (/api/releases/**) : le délai couvre tout le corps, 150 Mo sur une connexion mobile = plusieurs minutes
+    release-timeout-ms: ${RESILIENCE_RELEASE_TIMEOUT_MS:600000}
 
 # Connexion TCP vers les services aval : un hôte injoignable est détecté en 1 s au lieu d'attendre le délai complet
 spring.cloud.gateway.server.webflux.httpclient.connect-timeout: 1000

@@ -5,7 +5,7 @@ pipeline {
         JAVA_HOME = '/usr/lib/jvm/java-21-openjdk-arm64'
         PATH = "${env.JAVA_HOME}/bin:${env.PATH}"
         // Services Maven et base de test de chacun (mêmes noms que ci.yml)
-        SERVICES = 'identity-service core-banking-service payment-service notification-service financial-coach-service api-gateway'
+        SERVICES = 'identity-service core-banking-service payment-service notification-service financial-coach-service release-service api-gateway'
         TEST_DB_USER = 'postgres'
         TEST_DB_PASSWORD = 'ci-only-password'
         // Dépôt Maven partagé entre les services et les builds (exclu des scans)
@@ -96,7 +96,7 @@ pipeline {
                             fi
 
                             # Une base jetable par service
-                            for db in identity_test core_banking_test payments_test notification_test coach_test; do
+                            for db in identity_test core_banking_test payments_test notification_test coach_test release_test; do
                                 docker exec "$TEST_DATABASE" createdb -U "$TEST_DB_USER" "$db"
                             done
 
@@ -122,6 +122,7 @@ pipeline {
                             run_tests payment-service         payments_test
                             run_tests notification-service    notification_test
                             run_tests financial-coach-service coach_test
+                            run_tests release-service         release_test
                         '''
                     }
 

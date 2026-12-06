@@ -23,6 +23,7 @@ import {
 } from './api'
 import type { AiBudgetPlan, Allocation, ConsentStatus, LockIntent, Vault } from './types'
 import { PRIVACY_POLICY_VERSION, aiDataNeverUsed, aiDataUsed } from './privacy'
+import { newUuid } from '../../lib/uuid'
 
 const fieldClass =
   'w-full rounded-xl border border-white/10 bg-slate-950/70 px-4 py-3 text-sm text-white outline-none focus:border-cyan-300/70 focus:ring-2 focus:ring-cyan-300/15'
@@ -437,7 +438,7 @@ function VaultCard({ vault }: { vault: Vault }) {
     mutationFn: () => createLockIntent(vault.id, Number(lockAmount.replace(',', '.'))),
     onSuccess: (createdIntent) => {
       setIntent(createdIntent)
-      setIdempotencyKey(crypto.randomUUID())
+      setIdempotencyKey(newUuid())
       setScaCode('')
     },
   })

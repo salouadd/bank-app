@@ -20,7 +20,8 @@ import reactor.core.publisher.Mono;
 /**
  * Validation stricte des entrées avant tout traitement (cahier des charges §10) :
  * 1. taille maximale du corps : 413 PAYLOAD_TOO_LARGE (Content-Length vérifié d'avance ; corps "chunked" compté à la volée) ;
- * 2. type de contenu des requêtes avec corps : application/json uniquement (multipart accepté sur /kyc/** pour les pièces) : 415 ;
+ * 2. type de contenu des requêtes avec corps : application/json uniquement (multipart accepté sur /kyc/** pour les pièces,
+ *    et sur POST /api/releases pour l'envoi d'un APK) : 415 ;
  * 3. format de l'en-tête Idempotency-Key : 8 à 128 caractères parmi A-Z a-z 0-9 . _ : - (un UUID convient) : 400.
  * Le gateway ne lit pas le JSON : le schéma métier (champs, montants, formats) reste validé par chaque service.
  * Ordre : juste après le rate limiting, pour qu'un corps énorme n'atteigne ni la sécurité ni les services.
@@ -69,7 +70,11 @@ public class RequestValidationFilter implements WebFilter, Ordered {
 
         boolean kyc = path.equals("/kyc") || path.startsWith("/kyc/")
                 || path.equals("/api/kyc") || path.startsWith("/api/kyc/");
-        long limit = kyc ? conf.kycMaxBodyBytes() : conf.maxBodyBytes();
+        // Envoi d'un APK (ADMIN) : seule route à accepter un gros corps ; la sécurité vérifie ensuite le rôle
+        boolean releaseUpload = HttpMethod.POST.equals(method)
+                && (path.equals("/api/releases") || path.equals("/api/releases/"));
+        boolean multipartAllowed = kyc || releaseUpload;
+        long limit = releaseUpload ? conf.releaseMaxBodyBytes() : kyc ? conf.kycMaxBodyBytes() : conf.maxBodyBytes();
         long length = headers.getContentLength();                       // -1 si absent
         boolean chunked = headers.getFirst(HttpHeaders.TRANSFER_ENCODING) != null;
 
@@ -78,8 +83,8 @@ public class RequestValidationFilter implements WebFilter, Ordered {
             return ErrorResponses.write(exchange, 413, "PAYLOAD_TOO_LARGE", "Corps de requête trop volumineux");
         }
         boolean hasBody = length > 0 || chunked;
-        // 2. Un corps doit être du JSON (ou du multipart pour le KYC)
-        if (hasBody && !contentTypeAllowed(headers.getContentType(), kyc)) {
+        // 2. Un corps doit être du JSON (ou du multipart pour le KYC et l'envoi d'APK)
+        if (hasBody && !contentTypeAllowed(headers.getContentType(), multipartAllowed)) {
             return ErrorResponses.write(exchange, 415, "UNSUPPORTED_MEDIA_TYPE", "Type de contenu non supporté");
         }
         // 1b. Corps sans taille annoncée : on compte les octets au passage et on coupe au-delà de la limite
@@ -90,15 +95,15 @@ public class RequestValidationFilter implements WebFilter, Ordered {
         return chain.filter(exchange);
     }
 
-    /** JSON toujours accepté ; multipart/form-data seulement pour le KYC. Les paramètres (charset) sont ignorés. */
-    static boolean contentTypeAllowed(MediaType type, boolean kyc) {
+    /** JSON toujours accepté ; multipart/form-data seulement là où c'est permis. Les paramètres (charset) sont ignorés. */
+    static boolean contentTypeAllowed(MediaType type, boolean multipartAllowed) {
         if (type == null) {
             return false;
         }
         if (MediaType.APPLICATION_JSON.isCompatibleWith(type) && type.getSubtype().equals("json")) {
             return true;
         }
-        return kyc && MediaType.MULTIPART_FORM_DATA.isCompatibleWith(type) && type.getSubtype().equals("form-data");
+        return multipartAllowed && MediaType.MULTIPART_FORM_DATA.isCompatibleWith(type) && type.getSubtype().equals("form-data");
     }
 
     /** Enveloppe la requête : le flux du corps échoue dès que le total dépasse la limite. */

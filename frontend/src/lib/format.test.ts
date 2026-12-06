@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatIban, formatMoney, maskIban } from './format'
+import { formatBytes, formatIban, formatMoney, maskIban } from './format'
 
 describe('display formatting', () => {
   it('formats currency with the French locale', () => {
@@ -10,5 +10,12 @@ describe('display formatting', () => {
     const iban = 'FR7612345678901234567890123'
     expect(formatIban(iban)).toBe('FR76 1234 5678 9012 3456 7890 123')
     expect(maskIban(iban)).toBe('FR76 •••• •••• 0123')
+  })
+
+  it('formats file sizes with binary units', () => {
+    expect(formatBytes(512)).toBe('512 o')
+    expect(formatBytes(1536)).toBe('1,5 Ko')
+    expect(formatBytes(150 * 1024 * 1024)).toBe('150 Mo')
+    expect(formatBytes(-1)).toBe('—')
   })
 })

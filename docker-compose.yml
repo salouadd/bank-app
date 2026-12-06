@@ -52,6 +52,7 @@ services:
       PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?Renseignez PAYMENTS_DB_PASSWORD dans .env}
       NOTIF_DB_PASSWORD: ${NOTIF_DB_PASSWORD:?Renseignez NOTIF_DB_PASSWORD dans .env}
       COACH_DB_PASSWORD: ${COACH_DB_PASSWORD:?Renseignez COACH_DB_PASSWORD dans .env}
+      RELEASE_DB_PASSWORD: ${RELEASE_DB_PASSWORD:?Renseignez RELEASE_DB_PASSWORD dans .env}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./infra/postgres:/docker-entrypoint-initdb.d:ro
@@ -182,6 +183,27 @@ services:
       postgres: { condition: service_healthy }
       core-banking-service: { condition: service_healthy }
 
+  # APK de l'application mobile (CONTRAT.md §4.8)
+  release-service:
+    <<: [*service, *hardening]
+    build: ./release-service
+    environment:
+      <<: [*jwt, *logs]
+      SERVER_PORT: "8087"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/release_db
+      SPRING_DATASOURCE_USERNAME: release
+      SPRING_DATASOURCE_PASSWORD: ${RELEASE_DB_PASSWORD}
+      RELEASE_STORAGE_ROOT: /app/data
+      # Fichiers d'envoi temporaires sur le volume (150 Mo) et non dans le tmpfs /tmp du conteneur (64 Mo)
+      RELEASE_UPLOAD_TMP: /app/data/tmp
+      RELEASE_PACKAGE_NAME: com.neobank.mobile
+      # Vide = tout envoi d'APK refusé. Empreinte : keytool -list -v -keystore release.jks | grep SHA256
+      RELEASE_TRUSTED_SIGNER_SHA256: ${RELEASE_TRUSTED_SIGNER_SHA256:-}
+    volumes:
+      - apk_data:/app/data
+    depends_on:
+      postgres: { condition: service_healthy }
+
   api-gateway:
     <<: [*service, *hardening]
     build: ./api-gateway
@@ -195,6 +217,7 @@ services:
       PAYMENT_SERVICE_URL: http://payment-service:8083
       NOTIFICATION_SERVICE_URL: http://notification-service:8084
       FINANCIAL_COACH_SERVICE_URL: http://financial-coach-service:8086
+      RELEASE_SERVICE_URL: http://release-service:8087
       REDIS_HOST: redis
       REDIS_PORT: "6379"
       ADMIN_PATHS: /api/accounts,/api/accounts/*/status,/api/accounts/*/deposit,/api/accounts/*/withdraw,/api/users/admin,/api/users/admin/**
@@ -240,6 +263,7 @@ services:
 volumes:
   pgdata:
   kyc_data:
+  apk_data:
 
 networks:
   backend:

@@ -17,6 +17,7 @@
 | Payments | `payment-service/` | `payment-service` | **8083** | `payments` / `payments` | non | ✅ (2) |
 | Notification | `notification-service/` | `notification-service` | **8084** | `notification_db` / `notif` | non | ✅ |
 | Financial Coach | `financial-coach-service/` | `financial-coach-service` | **8086** | `coach_db` / `coach` | non | ✅ (2) |
+| Release (APK mobile) | `release-service/` | `release-service` | **8087** | `release_db` / `release` | non | ✅ (11) |
 | PostgreSQL | — | `postgres` | 5432 | une base par service | non | ✅ (2) |
 | Kafka | — | `kafka` | 9092 | — | non | ✅ (2) |
 | Redis | — | `redis` | 6379 | — | non | ✅ |
@@ -40,6 +41,7 @@ Règles :
 | financial-coach-service | oui | ✅ (3) |
 | payment-service | oui (claim `userId` ; `X-User-Id` ignoré) | ✅ (6) |
 | notification-service | oui (claim `userId` ; `X-User-Id` / `X-User-Role` ignorés) | ✅ (7) |
+| release-service | oui (claim `userId`, rôle `ROLE_ADMIN` pour la gestion des versions) | ✅ (11) |
 
 Tous les services vérifient le JWT : un appel qui contournerait le gateway n'obtient rien sans JWT valide. Le principe « un seul port publié » reste en place (défense en profondeur).
 
@@ -179,6 +181,28 @@ Réponses des créations de virement : `201` avec l'ordre ; `404` compte source 
 
 **Règle métier** : un client ne déplace de l'argent **que par Payments**. Core Banking est la **seule source de vérité des soldes**.
 
+### 4.8 Release (APK de l'app mobile) — `/api/releases/**` → retrait de `/api`
+
+| Méthode et chemin client | Reçu par le service | Accès | Statut |
+|---|---|---|---|
+| `POST /api/releases` (multipart : `file` = APK, 150 Mo max ; `channel` = `STABLE`/`BETA`, défaut `STABLE` ; `releaseNotes` ≤ 5000 car. ; `mandatory` = booléen) → 201 `Release` en `DRAFT` | `/releases` | **ADMIN** | ✅ (11) |
+| `GET /api/releases` → liste de `Release` (champs d'admin compris), `versionCode` décroissant | `/releases` | **ADMIN** | ✅ (11) |
+| `PATCH /api/releases/{id}/publish` (`DRAFT` → `PUBLISHED`) | idem sans `/api` | **ADMIN** | ✅ (11) |
+| `PATCH /api/releases/{id}/revoke` (`DRAFT`/`PUBLISHED` → `REVOKED`) | idem sans `/api` | **ADMIN** | ✅ (11) |
+| `GET /api/releases/latest?channel=STABLE` → `Release` publiée la plus récente (404 s'il n'y en a pas) | `/releases/latest` | USER, ADMIN | ✅ (11) |
+| `GET /api/releases/{id}/download` → fichier APK (`application/vnd.android.package-archive`, `Content-Disposition: attachment`, `X-Checksum-SHA256`) | idem sans `/api` | USER (version `PUBLISHED` seulement, sinon 404), ADMIN (aussi `DRAFT`) | ✅ (11) |
+| `GET /api/releases/check-update?versionCode=N&channel=STABLE` → `{updateAvailable, mandatory, latest}` | `/releases/check-update` | **public** (l'app vérifie avant connexion) | ✅ (11) |
+
+`Release` = `{id, packageName, versionName, versionCode, channel, minSdkVersion, sizeBytes, sha256, signerCertSha256, releaseNotes, mandatory, createdAt, publishedAt}`, plus `{status, uploadedBy, downloadCount}` pour un ADMIN uniquement.
+
+Règles :
+- **Contrôles à l'envoi** (tout est lu dans le fichier, jamais dans son nom ni son `Content-Type`) : ZIP valide, package = `RELEASE_PACKAGE_NAME` (`com.neobank.mobile`), pas `debuggable`, signature **v2 ou plus** valide (apksig) par un certificat dont l'empreinte SHA-256 figure dans `RELEASE_TRUSTED_SIGNER_SHA256`. Liste vide = **tout envoi refusé**. Refus → 422 `INVALID_APK`.
+- `versionCode` strictement supérieur à **tous** ceux déjà envoyés, révoqués compris (Android refuse de remplacer une version par un code inférieur ou égal) ; sinon 409 `CONFLICT`.
+- Canal `BETA` = versions `BETA` **et** `STABLE` ; canal `STABLE` = `STABLE` seulement.
+- `mandatory` de `check-update` = au moins une version publiée **plus récente que celle installée** est obligatoire (on ne saute pas une version obligatoire).
+- Chaque téléchargement est journalisé (`release_download` : version, `userId`, IP, user-agent, date).
+- **Gateway** : `GET /api/releases/check-update` est la seule route publique ; les routes ADMIN (`GET`/`POST /api/releases`, `PATCH .../publish`, `.../revoke`) sont fixées dans `SecurityConfig` (et pas dans `ADMIN_PATHS`, pour qu'une variable incomplète ne puisse pas les ouvrir). Seul `POST /api/releases` accepte du multipart jusqu'à **151 Mio** (`RELEASE_MAX_BODY_BYTES`). Circuit `release` à part, délai **10 min** (`RESILIENCE_RELEASE_TIMEOUT_MS`) : le délai couvre le transfert complet de l'APK.
+
 ---
 
 ## 5. Appels entre services (réseau interne uniquement)
@@ -255,7 +279,7 @@ Toutes les réponses d'erreur, **gateway et services**, ont la même forme ✅ (
 | 422 | `BUSINESS_RULE` | règle métier violée (plafond de virement...) |
 | 429 | `TOO_MANY_REQUESTS` | limite de débit (gateway, Coach) |
 | 500 | `INTERNAL_ERROR` | erreur inattendue (détail dans les logs, retrouvable par le `traceId`) |
-| 502 / 503 | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` | service aval en erreur ou indisponible (circuit ouvert, délai dépassé : **3 s** au gateway, sauf l'analyse IA `POST /api/v1/coach/analyze-budget` : **30 s**, `RESILIENCE_AI_TIMEOUT_MS`) |
+| 502 / 503 | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` | service aval en erreur ou indisponible (circuit ouvert, délai dépassé : **3 s** au gateway, sauf l'analyse IA `POST /api/v1/coach/analyze-budget` : **30 s**, `RESILIENCE_AI_TIMEOUT_MS`, et les APK `/api/releases/**` : **10 min**, `RESILIENCE_RELEASE_TIMEOUT_MS`) |
 
 Le **code HTTP** donne la famille, le **`code`** le cas précis : un client teste `code`, jamais `message`.
 Codes propres au Coach, en plus : `SCA_VERIFICATION_FAILED`, `SCA_ATTEMPTS_EXCEEDED`, `DATA_ERASURE_BLOCKED`.
@@ -295,11 +319,12 @@ Codes propres au Coach, en plus : `SCA_VERIFICATION_FAILED`, `SCA_ATTEMPTS_EXCEE
 
 | Service | Variables |
 |---|---|
-| api-gateway | `IDENTITY_SERVICE_URL`, `CORE_BANKING_SERVICE_URL`, `PAYMENT_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, `FINANCIAL_COACH_SERVICE_URL`, `REDIS_HOST`, `ADMIN_PATHS`, + JWT |
+| api-gateway | `IDENTITY_SERVICE_URL`, `CORE_BANKING_SERVICE_URL`, `PAYMENT_SERVICE_URL`, `NOTIFICATION_SERVICE_URL`, `FINANCIAL_COACH_SERVICE_URL`, `RELEASE_SERVICE_URL`, `REDIS_HOST`, `ADMIN_PATHS`, `RELEASE_MAX_BODY_BYTES`, `RESILIENCE_RELEASE_TIMEOUT_MS`, + JWT |
 | identity-service | `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `IDENTITY_JWT_ISSUER`, `IDENTITY_JWT_AUDIENCE`, `IDENTITY_JWT_ALLOW_EPHEMERAL_KEYS=false`, `IDENTITY_JWT_PRIVATE_KEY_LOCATION`, `IDENTITY_JWT_PUBLIC_KEY_LOCATION`, `IDENTITY_KYC_STORAGE_ROOT`, `SPRING_KAFKA_BOOTSTRAP_SERVERS` |
 | core-banking-service | `PORT=8082`, `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `BANKING_ADMIN_PASSWORD`, `BANKING_OPERATOR_PASSWORD`, `PAYMENT_SERVICE_PASSWORD`, `SEPA_OUTGOING_ACCOUNT_NUMBER`, + JWT |
 | payment-service | `SERVER_PORT=8083`, `DB_URL`, `DB_USER`, `DB_PASSWORD`, `CORE_BANKING_URL`, `CORE_BANKING_SERVICE_PASSWORD` (= `PAYMENT_SERVICE_PASSWORD` du `.env`), `SEPA_OUTGOING_ACCOUNT_NUMBER`, `SPRING_KAFKA_BOOTSTRAP_SERVERS`, + JWT |
 | notification-service | `DB_URL`, `DB_USER`, `DB_PASSWORD` (obligatoire, plus de valeur par défaut), `KAFKA_BOOTSTRAP`, + JWT |
 | financial-coach-service | `SERVER_PORT=8086`, `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `SERVICES_TRANSACTION_SERVICE_BASE_URL`, `GROQ_API_KEY`, `SCA_PROVIDER_ENABLED`, + JWT |
+| release-service | `SERVER_PORT=8087`, `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `RELEASE_STORAGE_ROOT`, `RELEASE_UPLOAD_TMP`, `RELEASE_PACKAGE_NAME`, `RELEASE_TRUSTED_SIGNER_SHA256`, `RELEASE_ALLOW_DEBUGGABLE` (`false`), `RELEASE_MIN_SIGNATURE_SCHEME` (`2`), `RELEASE_MAX_APK_SIZE` (`150MB`), + JWT |
 
 « + JWT » = `JWKS_URI`, `JWT_ISSUER`, `JWT_AUDIENCE` (section 2).

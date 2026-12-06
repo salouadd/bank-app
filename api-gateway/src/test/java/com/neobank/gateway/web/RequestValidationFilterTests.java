@@ -21,6 +21,7 @@ class RequestValidationFilterTests {
 
     private static final long MAX = 100;        // limites minuscules pour tester sans gros corps
     private static final long MAX_KYC = 1000;
+    private static final long MAX_RELEASE = 5000;
 
     private final AtomicBoolean suite = new AtomicBoolean(false);
     private final WebFilterChain chaine = exchange -> {
@@ -30,7 +31,7 @@ class RequestValidationFilterTests {
 
     private static RequestValidationFilter filtre(boolean actif) {
         return new RequestValidationFilter(new GatewayProperties(null, null, null, null,
-                new GatewayProperties.Validation(actif, MAX, MAX_KYC), null));
+                new GatewayProperties.Validation(actif, MAX, MAX_KYC, MAX_RELEASE), null));
     }
 
     private static MockServerWebExchange exchange(HttpMethod m, String path, MediaType type, long longueur, String idem) {
@@ -72,6 +73,34 @@ class RequestValidationFilterTests {
         MockServerWebExchange e = exchange(HttpMethod.POST, "/api/kyc/submit", MediaType.MULTIPART_FORM_DATA, 500, null);
         filtre(true).filter(e, chaine).block();
         assertThat(suite).isTrue();
+    }
+
+    @Test
+    void lEnvoiDApkAccepteLeMultipartEtSaPropreLimite() {
+        MockServerWebExchange e = exchange(HttpMethod.POST, "/api/releases", MediaType.MULTIPART_FORM_DATA, MAX_RELEASE, null);
+        filtre(true).filter(e, chaine).block();
+        assertThat(suite).isTrue();
+    }
+
+    @Test
+    void unApkTropGrosRecoitUn413() {
+        MockServerWebExchange e = exchange(HttpMethod.POST, "/api/releases", MediaType.MULTIPART_FORM_DATA, MAX_RELEASE + 1, null);
+        filtre(true).filter(e, chaine).block();
+        assertThat(statut(e)).isEqualTo(413);
+        assertThat(suite).isFalse();
+    }
+
+    @Test
+    void lesAutresRoutesReleaseGardentLesReglesDuJson() {
+        // Seul POST /api/releases accepte un gros corps multipart
+        MockServerWebExchange e1 = exchange(HttpMethod.PATCH, "/api/releases/42/publish", MediaType.MULTIPART_FORM_DATA, 10, null);
+        filtre(true).filter(e1, chaine).block();
+        assertThat(statut(e1)).isEqualTo(415);
+
+        MockServerWebExchange e2 = exchange(HttpMethod.POST, "/api/releases/42/publish", MediaType.APPLICATION_JSON, MAX + 1, null);
+        filtre(true).filter(e2, chaine).block();
+        assertThat(statut(e2)).isEqualTo(413);
+        assertThat(suite).isFalse();
     }
 
     @Test

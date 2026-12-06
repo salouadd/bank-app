@@ -23,7 +23,7 @@ class RoutesConfigTests {
 
         assertThat(routes).extracting(Route::getId)
                 .containsExactlyInAnyOrder("identity", "identity-jwks", "financial-coach-ai", "financial-coach",
-                        "banking", "banking-v2", "payment", "notification");
+                        "banking", "banking-v2", "payment", "notification", "release");
     }
 
     @Test
@@ -39,7 +39,8 @@ class RoutesConfigTests {
                 URI.create("http://localhost:8082"),
                 URI.create("http://localhost:8082"),
                 URI.create("http://localhost:8083"),
-                URI.create("http://localhost:8084"));
+                URI.create("http://localhost:8084"),
+                URI.create("http://localhost:8087"));
     }
 
     /** B15 : chaque route rejoue les lectures (GET) en cas de 502/503/504, mais jamais une écriture (risque de doubler un virement). */
@@ -66,5 +67,15 @@ class RoutesConfigTests {
         assertThat(ia.getOrder()).isLessThan(coach.getOrder());
         assertThat(ia.getPredicate().toString()).contains("/api/v1/coach/analyze-budget");
         assertThat(ia.getFilters().toString()).contains("financial-coach-ai");
+    }
+
+    /** Les APK passent par leur propre circuit (délai long) et perdent le préfixe "/api" (CONTRAT.md §4.8). */
+    @Test
+    void lesApkOntLeurRouteEtLeurCircuit() {
+        List<Route> routes = routeLocator.getRoutes().collectList().block();
+        Route release = routes.stream().filter(r -> r.getId().equals("release")).findFirst().orElseThrow();
+
+        assertThat(release.getPredicate().toString()).contains("/api/releases");
+        assertThat(release.getFilters().toString()).contains("name = 'release'").contains("StripPrefix");
     }
 }

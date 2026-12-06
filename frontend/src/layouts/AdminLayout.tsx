@@ -9,6 +9,7 @@ const navItems = [
   { to: '/admin/users', label: 'Clients', end: false },
   { to: '/admin/accounts', label: 'Comptes bancaires', end: false },
   { to: '/admin/kyc', label: 'Vérification KYC', end: false },
+  { to: '/admin/releases', label: 'Application mobile', end: false },
 ]
 
 const navClass = ({ isActive }: { isActive: boolean }) =>

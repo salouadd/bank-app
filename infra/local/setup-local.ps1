@@ -35,7 +35,8 @@ $Bases = @(
     @{ User = 'banking';  Base = 'core_banking';    Var = 'BANKING_DB_PASSWORD' },
     @{ User = 'payments'; Base = 'payments';        Var = 'PAYMENTS_DB_PASSWORD' },
     @{ User = 'notif';    Base = 'notification_db'; Var = 'NOTIF_DB_PASSWORD' },
-    @{ User = 'coach';    Base = 'coach_db';        Var = 'COACH_DB_PASSWORD' }
+    @{ User = 'coach';    Base = 'coach_db';        Var = 'COACH_DB_PASSWORD' },
+    @{ User = 'release';  Base = 'release_db';      Var = 'RELEASE_DB_PASSWORD' }
 )
 
 Write-Etape "1. Fichier .env"

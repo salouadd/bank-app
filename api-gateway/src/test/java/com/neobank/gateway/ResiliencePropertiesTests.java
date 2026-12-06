@@ -22,5 +22,7 @@ class ResiliencePropertiesTests {
         assertThat(properties.failureRatePercent()).isEqualTo(50);
         assertThat(properties.openSeconds()).isEqualTo(10);
         assertThat(properties.halfOpenCalls()).isEqualTo(3);
+        // Transfert d'un APK : délai long, mais borné
+        assertThat(properties.effectiveReleaseTimeoutMs()).isEqualTo(600_000);
     }
 }

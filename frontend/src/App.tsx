@@ -28,6 +28,8 @@ import { AdminAccountsPage } from './features/admin/AdminAccountsPage'
 import { AdminKycPage } from './features/admin/AdminKycPage'
 import { AdminDashboardPage } from './features/admin/AdminDashboardPage'
 import { AdminUsersPage } from './features/admin/AdminUsersPage'
+import { AdminReleasesPage } from './features/admin/AdminReleasesPage'
+import { MobileAppPage } from './features/releases/MobileAppPage'
 import { LandingPage } from './pages/LandingPage'
 
 function HomeRedirect() {
@@ -82,6 +84,9 @@ function AppLayout() {
             </NavLink>
             <NavLink className={navClass} to="/coach">
               Coach financier
+            </NavLink>
+            <NavLink className={navClass} to="/app">
+              Application
             </NavLink>
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
@@ -183,6 +188,7 @@ export default function App() {
               <Route path="/beneficiaries" element={<BeneficiariesPage />} />
               <Route path="/kyc" element={<KycPage />} />
               <Route path="/coach" element={<CoachPage />} />
+              <Route path="/app" element={<MobileAppPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/transfers" element={<TransfersPage />} />
@@ -196,6 +202,7 @@ export default function App() {
               <Route path="/admin/users" element={<AdminUsersPage />} />
               <Route path="/admin/accounts" element={<AdminAccountsPage />} />
               <Route path="/admin/kyc" element={<AdminKycPage />} />
+              <Route path="/admin/releases" element={<AdminReleasesPage />} />
               <Route path="/admin/settings" element={<SettingsPage />} />
             </Route>
           </Route>

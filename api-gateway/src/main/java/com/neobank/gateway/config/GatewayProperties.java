@@ -15,7 +15,7 @@ public record GatewayProperties(Services services, Security security, RateLimit 
                                 Validation validation, Metrics metrics) {
 
     /** Adresses des services aval, configurées par variables d'environnement. */
-    public record Services(URI identity, URI banking, URI financialCoach, URI payment, URI notification) {
+    public record Services(URI identity, URI banking, URI financialCoach, URI payment, URI notification, URI release) {
     }
 
     /**
@@ -39,8 +39,9 @@ public record GatewayProperties(Services services, Security security, RateLimit 
     /**
      * Validation stricte des entrées au niveau du gateway (cahier des charges §10) : taille maximale du corps,
      * type de contenu accepté et format de l'en-tête Idempotency-Key. Le schéma métier reste validé par chaque service.
+     * releaseMaxBodyBytes : envoi d'un APK par un ADMIN ({@code POST /api/releases}, multipart).
      */
-    public record Validation(boolean enabled, long maxBodyBytes, long kycMaxBodyBytes) {
+    public record Validation(boolean enabled, long maxBodyBytes, long kycMaxBodyBytes, long releaseMaxBodyBytes) {
     }
 
     /** Export des métriques Prometheus sur un port interne, jamais publié (cahier des charges §17). 0 = désactivé. */

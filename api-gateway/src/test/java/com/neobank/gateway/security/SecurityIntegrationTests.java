@@ -103,6 +103,56 @@ class SecurityIntegrationTests {
     }
 
     @Test
+    void verificationDeMiseAJourSansTokenEstAcceptee() {
+        // L'app mobile demande s'il existe une mise à jour avant la connexion (CONTRAT.md §4.8)
+        webTestClient.get().uri("/api/releases/check-update?versionCode=1")
+                .exchange()
+                .expectStatus().value(status -> assertThat(status).isNotEqualTo(401).isNotEqualTo(403));
+    }
+
+    @Test
+    void lesAutresRoutesReleaseExigentUnToken() {
+        webTestClient.get().uri("/api/releases/latest").exchange().expectStatus().isUnauthorized();
+        webTestClient.get().uri("/api/releases/42/download").exchange().expectStatus().isUnauthorized();
+        // check-update n'est public qu'en lecture
+        webTestClient.post().uri("/api/releases/check-update").exchange().expectStatus().isUnauthorized();
+    }
+
+    @Test
+    void userNeGerePasLesVersions_403() throws Exception {
+        for (String path : new String[]{"/api/releases/42/publish", "/api/releases/42/revoke"}) {
+            webTestClient.patch().uri(path)
+                    .header("Authorization", "Bearer " + userToken())
+                    .exchange()
+                    .expectStatus().isForbidden();
+        }
+        webTestClient.get().uri("/api/releases")
+                .header("Authorization", "Bearer " + userToken())
+                .exchange()
+                .expectStatus().isForbidden();
+        webTestClient.post().uri("/api/releases")
+                .header("Authorization", "Bearer " + userToken())
+                .exchange()
+                .expectStatus().isForbidden();
+    }
+
+    @Test
+    void adminGereLesVersions() throws Exception {
+        webTestClient.patch().uri("/api/releases/42/publish")
+                .header("Authorization", "Bearer " + adminToken())
+                .exchange()
+                .expectStatus().value(s -> assertThat(s).isNotEqualTo(401).isNotEqualTo(403));
+    }
+
+    @Test
+    void userPeutTelechargerUnApk() throws Exception {
+        webTestClient.get().uri("/api/releases/latest")
+                .header("Authorization", "Bearer " + userToken())
+                .exchange()
+                .expectStatus().value(s -> assertThat(s).isNotEqualTo(401).isNotEqualTo(403));
+    }
+
+    @Test
     void healthSansTokenEstAccepte() {
         webTestClient.get().uri("/healthz")
                 .exchange()

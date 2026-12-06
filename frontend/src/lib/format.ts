@@ -18,3 +18,17 @@ export function formatDate(date: string): string {
     timeStyle: 'short',
   }).format(new Date(date))
 }
+
+/** Taille de fichier lisible : 1,5 Mo, 820 Ko… (unités binaires, comme les limites du serveur). */
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes < 0) return '—'
+  if (bytes < 1024) return `${bytes} o`
+  const units = ['Ko', 'Mo', 'Go']
+  let value = bytes / 1024
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 }).format(value)} ${units[unit]}`
+}

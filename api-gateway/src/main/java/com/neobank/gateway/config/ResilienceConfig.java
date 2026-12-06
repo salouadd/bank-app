@@ -24,6 +24,9 @@ public class ResilienceConfig {
     /** Circuit de l'analyse IA du Coach : mêmes règles, délai plus long (voir RoutesConfig). */
     public static final String AI_CIRCUIT = "financial-coach-ai";
 
+    /** Circuit de release-service : mêmes règles, délai long pour transférer un APK (voir RoutesConfig). */
+    public static final String RELEASE_CIRCUIT = "release";
+
     @Bean
     public Customizer<ReactiveResilience4JCircuitBreakerFactory> circuitBreakerDefaults(ResilienceProperties p) {
         return factory -> {
@@ -34,6 +37,9 @@ public class ResilienceConfig {
             factory.configure(builder -> builder
                     .circuitBreakerConfig(circuitBreakerConfig(p))
                     .timeLimiterConfig(aiTimeLimiterConfig(p)), AI_CIRCUIT);
+            factory.configure(builder -> builder
+                    .circuitBreakerConfig(circuitBreakerConfig(p))
+                    .timeLimiterConfig(releaseTimeLimiterConfig(p)), RELEASE_CIRCUIT);
         };
     }
 
@@ -66,6 +72,14 @@ public class ResilienceConfig {
     public static TimeLimiterConfig aiTimeLimiterConfig(ResilienceProperties p) {
         return TimeLimiterConfig.custom()
                 .timeoutDuration(Duration.ofMillis(p.effectiveAiTimeoutMs()))
+                .cancelRunningFuture(true)
+                .build();
+    }
+
+    /** Délai des transferts d'APK (envoi par un ADMIN, téléchargement) : le corps entier doit passer avant la fin. */
+    public static TimeLimiterConfig releaseTimeLimiterConfig(ResilienceProperties p) {
+        return TimeLimiterConfig.custom()
+                .timeoutDuration(Duration.ofMillis(p.effectiveReleaseTimeoutMs()))
                 .cancelRunningFuture(true)
                 .build();
     }

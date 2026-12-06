@@ -12,6 +12,7 @@ import {
   getAllAccounts,
   updateAccountStatus,
 } from './accountsApi'
+import { newUuid } from '../../lib/uuid'
 
 const fieldClass =
   'w-full rounded-xl border border-white/10 bg-slate-950/70 px-4 py-3 text-sm text-white outline-none focus:border-cyan-300/70 focus:ring-2 focus:ring-cyan-300/15'
@@ -208,7 +209,7 @@ function AdminAccountCard({ account }: { account: Account }) {
       action,
       amount: Number(amount.replace(',', '.')),
       description: description.trim(),
-      key: crypto.randomUUID(),
+      key: newUuid(),
     }
     setPendingMovement(movement)
     movementMutation.mutate(movement)

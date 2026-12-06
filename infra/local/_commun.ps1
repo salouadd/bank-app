@@ -6,13 +6,14 @@ $Logs        = Join-Path $PSScriptRoot 'logs'
 $Donnees     = Join-Path $PSScriptRoot 'data'
 $FichierPids = Join-Path $PSScriptRoot 'pids.txt'
 
-# Les 6 services, dans l'ordre de démarrage
+# Les 7 services, dans l'ordre de démarrage
 $Services = @(
     @{ Nom = 'identity-service';        Port = 8081 },
     @{ Nom = 'core-banking-service';    Port = 8082 },
     @{ Nom = 'payment-service';         Port = 8083 },
     @{ Nom = 'notification-service';    Port = 8084 },
     @{ Nom = 'financial-coach-service'; Port = 8086 },
+    @{ Nom = 'release-service';         Port = 8087 },
     @{ Nom = 'api-gateway';             Port = 8080 }
 )
 
