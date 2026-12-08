@@ -487,6 +487,7 @@ html.dark [class~='border-cyan-300/30'] {
 }
 
 .landing-header {
+  position: relative; /* le menu burger s'ouvre juste en dessous */
   display: flex;
   min-height: 64px;
   align-items: center;
@@ -986,6 +987,14 @@ html.dark [class~='border-cyan-300/30'] {
   margin: 14px 0 0;
   color: #a79d8f;
   font-size: 9px;
+}
+
+/* Petits écrans : la navigation et « Se connecter » passent dans le menu burger (MobileMenu) */
+@media (max-width: 899.98px) {
+  .landing-nav,
+  .landing-login {
+    display: none;
+  }
 }
 
 @media (max-width: 760px) {

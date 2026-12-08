@@ -1,4 +1,5 @@
 import { Link, Navigate, NavLink, Outlet, Route, Routes } from 'react-router-dom'
+import { MobileMenu } from './components/MobileMenu'
 import { AdminRoute } from './auth/AdminRoute'
 import { BrandLogo } from './components/BrandLogo'
 import { SettingsLink } from './components/SettingsLink'
@@ -38,6 +39,20 @@ function HomeRedirect() {
   return <Navigate to={user?.role === 'ROLE_ADMIN' ? '/admin' : '/dashboard'} replace />
 }
 
+const CLIENT_NAV = [
+  { to: '/dashboard', label: 'Tableau de bord', end: true },
+  { to: '/accounts', label: 'Comptes', end: false },
+  { to: '/transfers', label: 'Virements', end: false },
+  { to: '/beneficiaries', label: 'Bénéficiaires', end: false },
+  { to: '/coach', label: 'Coach financier', end: false },
+  { to: '/app', label: 'Application', end: false },
+]
+
+const mobileNavClass = ({ isActive }: { isActive: boolean }) =>
+  `flex min-h-12 items-center rounded-lg px-3 text-base transition ${
+    isActive ? 'bg-indigo-50 font-medium text-indigo-700' : 'text-slate-700 hover:bg-slate-50'
+  }`
+
 function AppLayout() {
   const { user, logout, sessionWarning } = useAuth()
   const notificationsQuery = useQuery({
@@ -69,25 +84,12 @@ function AppLayout() {
           >
             <BrandLogo className="h-7 w-auto" />
           </Link>
-          <nav aria-label="Navigation principale" className="hidden items-center gap-1 md:flex">
-            <NavLink className={navClass} end to="/dashboard">
-              Tableau de bord
-            </NavLink>
-            <NavLink className={navClass} to="/accounts">
-              Comptes
-            </NavLink>
-            <NavLink className={navClass} to="/transfers">
-              Virements
-            </NavLink>
-            <NavLink className={navClass} to="/beneficiaries">
-              Bénéficiaires
-            </NavLink>
-            <NavLink className={navClass} to="/coach">
-              Coach financier
-            </NavLink>
-            <NavLink className={navClass} to="/app">
-              Application
-            </NavLink>
+          <nav aria-label="Navigation principale" className="hidden items-center gap-1 lg:flex">
+            {CLIENT_NAV.map((item) => (
+              <NavLink className={navClass} end={item.end} key={item.to} to={item.to}>
+                {item.label}
+              </NavLink>
+            ))}
           </nav>
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <ThemeToggle />
@@ -107,7 +109,7 @@ function AppLayout() {
             </Link>
             <span
               aria-label={user?.subject ?? 'Espace client'}
-              className="grid size-8 place-items-center rounded-full bg-indigo-50 text-xs font-semibold uppercase text-indigo-700"
+              className="hidden size-8 place-items-center rounded-full bg-indigo-50 text-xs font-semibold uppercase text-indigo-700 sm:grid"
               title={user?.subject ?? 'Espace client'}
             >
               {user?.subject?.slice(0, 2) ?? 'NB'}
@@ -122,6 +124,24 @@ function AppLayout() {
                 ↪
               </span>
             </button>
+            <MobileMenu
+              buttonClassName="text-slate-700 hover:bg-slate-50"
+              hideFrom="lg:hidden"
+              id="client-menu"
+              panelClassName="border-b border-slate-200 bg-white px-4 pb-4 pt-2 shadow-lg sm:px-6"
+            >
+              <nav aria-label="Navigation principale, menu">
+                <ul className="flex flex-col gap-1">
+                  {CLIENT_NAV.map((item) => (
+                    <li key={item.to}>
+                      <NavLink className={mobileNavClass} end={item.end} to={item.to}>
+                        {item.label}
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            </MobileMenu>
           </div>
         </div>
       </header>

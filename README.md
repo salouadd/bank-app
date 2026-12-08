@@ -1,5 +1,8 @@
 # NeoBank — plateforme de microservices
 
+> 📘 **Présentation complète du projet** (fonctionnalités, chronologies, sécurité en détail, OWASP, STRIDE,
+> tests, limites) : **[`README-COMPLET.md`](README-COMPLET.md)**.
+
 Banque en ligne de démonstration : six services Spring Boot 4.1 (Java 21), PostgreSQL, Kafka et Redis,
 le tout en conteneurs Docker. Le client ne parle qu'au **gateway** (`http://localhost:8080`).
 

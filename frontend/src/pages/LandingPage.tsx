@@ -1,5 +1,12 @@
+import '@fontsource-variable/bricolage-grotesque'
+import '@fontsource-variable/geist'
 import { Link } from 'react-router-dom'
 import { BrandLogo } from '../components/BrandLogo'
+import { MobileMenu } from '../components/MobileMenu'
+import { HeroCarousel } from '../components/home/HeroCarousel'
+import { heroPhotos, heroPhotoUrls } from '../components/home/heroPhotos'
+import { RevealOnScroll } from '../components/home/RevealOnScroll'
+import { ServicesMarquee } from '../components/home/ServicesMarquee'
 
 const currencies = [
   { code: 'MAD', title: 'Dirham marocain', copy: 'Vos dépenses du quotidien, simplement.' },
@@ -26,11 +33,32 @@ const benefits = [
   },
 ]
 
+const LANDING_LINKS = [
+  { href: '#services', label: 'Nos services' },
+  { href: '#etapes', label: 'Comment ça marche' },
+  { href: '#securite', label: 'Sécurité' },
+  { href: '#questions', label: 'Questions' },
+]
+
 const steps = [
   { number: '1', title: 'Inscrivez-vous', copy: 'Créez votre espace avec vos informations.' },
-  { number: '2', title: 'Complétez votre dossier', copy: 'Suivez les étapes de vérification.' },
-  { number: '3', title: 'Retrouvez vos services', copy: 'Accédez à vos outils depuis votre espace.' },
+  {
+    number: '2',
+    title: 'Photographiez votre CIN',
+    copy: 'Envoyez une photo de votre carte d’identité pour la vérification.',
+  },
+  {
+    number: '3',
+    title: 'Recevez votre IBAN',
+    copy: 'Une fois votre dossier validé, votre compte est prêt dans votre espace.',
+  },
 ]
+
+const HERO_PHOTOS = heroPhotos()
+const HERO_BACKDROPS = heroPhotoUrls()
+
+/** Retard d'entrée de chaque étape, pour qu'elles arrivent l'une après l'autre. */
+const STEP_DELAYS_MS = [0, 150, 300]
 
 const faqs = [
   {
@@ -55,10 +83,11 @@ export function LandingPage() {
           <BrandLogo className="h-6 w-auto" variant="dark" />
         </Link>
         <nav aria-label="Navigation principale" className="landing-nav">
-          <a href="#services">Nos services</a>
-          <a href="#etapes">Comment ça marche</a>
-          <a href="#securite">Sécurité</a>
-          <a href="#questions">Questions</a>
+          {LANDING_LINKS.map((link) => (
+            <a href={link.href} key={link.href}>
+              {link.label}
+            </a>
+          ))}
         </nav>
         <div className="landing-header-actions">
           <Link className="landing-login" to="/login">
@@ -67,55 +96,42 @@ export function LandingPage() {
           <Link className="landing-button landing-button-small" to="/register">
             Ouvrir un compte
           </Link>
+          {/* Sous 900 px, les liens et « Se connecter » passent dans ce menu (voir index.css) */}
+          <MobileMenu
+            buttonClassName="text-ink hover:bg-sable-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-terre-clair focus-visible:ring-offset-2 focus-visible:ring-offset-ink"
+            hideFrom="min-[900px]:hidden"
+            id="landing-menu"
+            panelClassName="border-b border-line bg-sable px-5 pb-5 pt-2 font-texte shadow-lg"
+          >
+            <nav aria-label="Navigation principale, menu">
+              <ul className="flex flex-col">
+                {LANDING_LINKS.map((link) => (
+                  <li key={link.href}>
+                    <a
+                      className="flex min-h-12 items-center rounded-xl px-4 text-base font-medium text-ink hover:bg-sable-2"
+                      href={link.href}
+                    >
+                      {link.label}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+              <Link
+                className="mt-3 flex min-h-12 items-center justify-center rounded-full border border-ink text-base font-medium text-ink hover:bg-sable-2"
+                to="/login"
+              >
+                Se connecter
+              </Link>
+            </nav>
+          </MobileMenu>
         </div>
       </header>
 
       <main>
-        <section className="landing-hero">
-          <div className="landing-hero-copy">
-            <p className="landing-eyebrow">Votre banque, en toute simplicité</p>
-            <h1>
-              Votre argent,
-              <br />
-              bien géré.
-            </h1>
-            <p className="landing-lead">
-              Gérez vos comptes, suivez vos opérations et avancez sereinement, depuis un espace
-              pensé pour vous.
-            </p>
-            <div className="landing-hero-actions">
-              <Link className="landing-button" to="/register">
-                Ouvrir un compte <span aria-hidden="true">→</span>
-              </Link>
-              <a className="landing-text-link" href="#services">
-                Découvrir Tadbir
-              </a>
-            </div>
-            <p className="landing-small-note">Un espace clair pour vos finances, au quotidien.</p>
-          </div>
+        {/* Photos : déposer comptes.jpg, transferts.jpg, budget.jpg, carte.jpg dans src/assets/home/ */}
+        <HeroCarousel backdrops={HERO_BACKDROPS} visuals={HERO_PHOTOS} />
 
-          <div aria-label="Aperçu de l’espace bancaire Tadbir" className="landing-balance-card">
-            <div className="landing-card-topline">
-              <span className="landing-card-logo">tadbir</span>
-              <span className="landing-card-menu" aria-hidden="true">
-                •••
-              </span>
-            </div>
-            <p className="landing-balance-label">Solde disponible</p>
-            <p className="landing-balance-amount">8 250,50 <span>MAD</span></p>
-            <span className="landing-card-action">Mon compte</span>
-            <div className="landing-card-divider" />
-            <div className="landing-card-transaction">
-              <span>Courses du quotidien</span>
-              <strong>− 240,00 MAD</strong>
-            </div>
-            <div className="landing-card-transaction">
-              <span>Virement reçu</span>
-              <strong>+ 1 500,00 MAD</strong>
-            </div>
-            <p className="landing-card-caption">Aperçu illustratif</p>
-          </div>
-        </section>
+        <ServicesMarquee />
 
         <section className="landing-section landing-currencies" id="services">
           <div className="landing-section-heading">
@@ -160,12 +176,14 @@ export function LandingPage() {
             <h2>Ouvrez votre espace en quelques étapes.</h2>
           </div>
           <div className="landing-step-grid">
-            {steps.map((step) => (
-              <article className="landing-step" key={step.number}>
-                <span>{step.number}</span>
-                <h3>{step.title}</h3>
-                <p>{step.copy}</p>
-              </article>
+            {steps.map((step, index) => (
+              <RevealOnScroll delay={STEP_DELAYS_MS[index]} key={step.number}>
+                <article className="landing-step">
+                  <span>{step.number}</span>
+                  <h3>{step.title}</h3>
+                  <p>{step.copy}</p>
+                </article>
+              </RevealOnScroll>
             ))}
           </div>
           <Link className="landing-button" to="/register">

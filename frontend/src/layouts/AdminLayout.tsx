@@ -1,6 +1,7 @@
 import { Link, NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../auth/useAuth'
 import { BrandLogo } from '../components/BrandLogo'
+import { MobileMenu } from '../components/MobileMenu'
 import { SettingsLink } from '../components/SettingsLink'
 import { ThemeToggle } from '../theme/ThemeToggle'
 
@@ -24,19 +25,19 @@ export function AdminLayout() {
 
   return (
     <div className="min-h-screen bg-slate-100 text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-5 py-4 lg:px-8">
+      <header className="relative border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-4 lg:px-8">
           <Link
             aria-label="Tadbir, administration"
             className="flex shrink-0 items-center gap-3"
             to="/admin"
           >
             <BrandLogo className="h-7 w-auto" />
-            <span className="border-l border-slate-200 pl-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <span className="hidden border-l border-slate-200 pl-3 text-xs font-semibold uppercase tracking-wider text-slate-500 sm:inline">
               Admin
             </span>
           </Link>
-          <nav aria-label="Administration" className="flex flex-1 gap-1 overflow-x-auto sm:px-4">
+          <nav aria-label="Administration" className="hidden flex-1 gap-1 px-4 lg:flex">
             {navItems.map((item) => (
               <NavLink className={navClass} end={item.end} key={item.to} to={item.to}>
                 {item.label}
@@ -46,7 +47,7 @@ export function AdminLayout() {
           <div className="flex items-center gap-2">
             <ThemeToggle />
             <SettingsLink to="/admin/settings" />
-            <span className="hidden px-2 text-sm text-slate-500 sm:inline">{user?.subject}</span>
+            <span className="hidden px-2 text-sm text-slate-500 xl:inline">{user?.subject}</span>
             <button
               className="rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-700 transition hover:bg-slate-50"
               onClick={() => logout()}
@@ -54,6 +55,24 @@ export function AdminLayout() {
             >
               Déconnexion
             </button>
+            <MobileMenu
+              buttonClassName="text-slate-700 hover:bg-slate-50"
+              hideFrom="lg:hidden"
+              id="admin-menu"
+              panelClassName="border-b border-slate-200 bg-white px-5 pb-4 pt-2 shadow-lg"
+            >
+              <nav aria-label="Administration, menu">
+                <ul className="flex flex-col gap-1">
+                  {navItems.map((item) => (
+                    <li key={item.to}>
+                      <NavLink className={navClass} end={item.end} to={item.to}>
+                        {item.label}
+                      </NavLink>
+                    </li>
+                  ))}
+                </ul>
+              </nav>
+            </MobileMenu>
           </div>
         </div>
       </header>
