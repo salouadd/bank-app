@@ -1,0 +1,95 @@
+# PostgreSQL 16 : une base et un utilisateur par microservice (même init.sh que docker-compose)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+data:
+  init.sh: |
+    #!/bin/sh
+    # Exécuté une seule fois, au premier démarrage (volume vide). Copie de infra/postgres/init.sh.
+    set -e
+    create() {  # $1 = utilisateur, $2 = base, $3 = mot de passe
+      if [ -z "$3" ]; then
+        echo "init.sh : mot de passe manquant pour l'utilisateur $1" >&2
+        exit 1
+      fi
+      psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres <<SQL
+    CREATE USER $1 WITH PASSWORD '$3';
+    CREATE DATABASE $2 OWNER $1;
+    REVOKE ALL ON DATABASE $2 FROM PUBLIC;
+    SQL
+    }
+    create identity identity_db     "$IDENTITY_DB_PASSWORD"
+    create banking  core_banking    "$BANKING_DB_PASSWORD"
+    create payments payments        "$PAYMENTS_DB_PASSWORD"
+    create notif    notification_db "$NOTIF_DB_PASSWORD"
+    create coach    coach_db        "$COACH_DB_PASSWORD"
+    create release  release_db      "$RELEASE_DB_PASSWORD"
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels: {app: postgres, tier: data}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres, tier: data}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports: [{containerPort: 5432, name: postgres}]
+          env:
+            - {name: POSTGRES_USER, value: postgres}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - {name: POSTGRES_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: POSTGRES_PASSWORD}}}
+            - {name: IDENTITY_DB_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: IDENTITY_DB_PASSWORD}}}
+            - {name: BANKING_DB_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: BANKING_DB_PASSWORD}}}
+            - {name: PAYMENTS_DB_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: PAYMENTS_DB_PASSWORD}}}
+            - {name: NOTIF_DB_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: NOTIF_DB_PASSWORD}}}
+            - {name: COACH_DB_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: COACH_DB_PASSWORD}}}
+            - {name: RELEASE_DB_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: RELEASE_DB_PASSWORD}}}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          readinessProbe:
+            exec: {command: [pg_isready, -U, postgres]}
+            periodSeconds: 5
+          livenessProbe:
+            exec: {command: [pg_isready, -U, postgres]}
+            initialDelaySeconds: 30
+            periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: postgres-data}
+        - name: init
+          configMap: {name: postgres-init}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+spec:
+  selector: {app: postgres}
+  ports: [{name: postgres, port: 5432, targetPort: 5432}]

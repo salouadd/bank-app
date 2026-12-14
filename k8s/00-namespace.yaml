@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: neobank
+  labels:
+    # baseline imposé (PostgreSQL démarre en root puis abaisse ses droits) ; restricted signalé en avertissement
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted

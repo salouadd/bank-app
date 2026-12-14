@@ -1,0 +1,32 @@
+# Déploiement : k8s/deploy.sh remplace ECR_REGISTRY et IMAGE_TAG (jamais de compte AWS en dur dans Git).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: neobank
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: neobank
+    includeSelectors: false
+resources:
+  - 00-namespace.yaml
+  - 10-postgres.yaml
+  - 11-redis.yaml
+  - 12-kafka.yaml
+  - 20-identity-service.yaml
+  - 21-core-banking-service.yaml
+  - 22-payment-service.yaml
+  - 23-notification-service.yaml
+  - 24-financial-coach-service.yaml
+  - 25-release-service.yaml
+  - 26-api-gateway.yaml
+  - 30-frontend.yaml
+  - 40-network-policies.yaml
+  - 50-postgres-backup.yaml
+images:
+  - {name: neobank/identity-service, newName: ECR_REGISTRY/neobank/identity-service, newTag: IMAGE_TAG}
+  - {name: neobank/core-banking-service, newName: ECR_REGISTRY/neobank/core-banking-service, newTag: IMAGE_TAG}
+  - {name: neobank/payment-service, newName: ECR_REGISTRY/neobank/payment-service, newTag: IMAGE_TAG}
+  - {name: neobank/notification-service, newName: ECR_REGISTRY/neobank/notification-service, newTag: IMAGE_TAG}
+  - {name: neobank/financial-coach-service, newName: ECR_REGISTRY/neobank/financial-coach-service, newTag: IMAGE_TAG}
+  - {name: neobank/release-service, newName: ECR_REGISTRY/neobank/release-service, newTag: IMAGE_TAG}
+  - {name: neobank/api-gateway, newName: ECR_REGISTRY/neobank/api-gateway, newTag: IMAGE_TAG}
+  - {name: neobank/web-frontend, newName: ECR_REGISTRY/neobank/web-frontend, newTag: IMAGE_TAG}

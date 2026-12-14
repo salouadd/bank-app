@@ -1,0 +1,82 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: release-service
+  labels: {app: release-service, tier: backend}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: release-service}
+  template:
+    metadata:
+      labels: {app: release-service, tier: backend}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: release-service
+          image: neobank/release-service
+          ports: [{containerPort: 8087, name: http}]
+          env:
+            - {name: LOGGING_STRUCTURED_FORMAT_CONSOLE, value: ecs}
+            - {name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=60 -XX:MaxMetaspaceSize=192m -Xss512k -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"}
+            - {name: JWKS_URI, value: "http://identity-service:8081/.well-known/jwks.json"}
+            - {name: JWT_ISSUER, value: "identity-service"}
+            - {name: JWT_AUDIENCE, value: "neobank-api"}
+            - {name: SERVER_PORT, value: "8087"}
+            - {name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://postgres:5432/release_db"}
+            - {name: SPRING_DATASOURCE_USERNAME, value: "release"}
+            - {name: SPRING_DATASOURCE_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: RELEASE_DB_PASSWORD}}}
+            - {name: RELEASE_STORAGE_ROOT, value: "/app/data"}
+            - {name: RELEASE_UPLOAD_TMP, value: "/app/data/tmp"}
+            - {name: RELEASE_PACKAGE_NAME, value: "com.neobank.mobile"}
+            - {name: RELEASE_TRUSTED_SIGNER_SHA256, value: ""}
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {memory: 640Mi}
+          startupProbe:
+            httpGet: {path: /actuator/health/readiness, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp0, mountPath: /tmp}
+            - {name: data, mountPath: /app/data}
+      volumes:
+        - {name: tmp0, emptyDir: {sizeLimit: 64Mi}}
+        - {name: data, persistentVolumeClaim: {claimName: release-apk}}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: release-service
+spec:
+  selector: {app: release-service}
+  ports: [{name: http, port: 8087, targetPort: http}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: release-apk
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
