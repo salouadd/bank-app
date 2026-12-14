@@ -59,6 +59,13 @@ management:
           include: livenessState
 
 identity:
+  # Administrateur initial (CONTRAT.md §10.1) : créé au démarrage seulement si la base n'a AUCUN admin.
+  # Vides = rien n'est fait. Secrets : .env (Compose) ou Secret Kubernetes, jamais dans le dépôt.
+  admin:
+    initial-email: ${INITIAL_ADMIN_EMAIL:}
+    initial-password: ${INITIAL_ADMIN_PASSWORD:}
+    initial-first-name: ${INITIAL_ADMIN_FIRST_NAME:Admin}
+    initial-last-name: ${INITIAL_ADMIN_LAST_NAME:NeoBank}
   jwt:
     active-key-id: ${IDENTITY_JWT_ACTIVE_KEY_ID:neobank-auth-key-1}
     issuer: ${IDENTITY_JWT_ISSUER:identity-service}

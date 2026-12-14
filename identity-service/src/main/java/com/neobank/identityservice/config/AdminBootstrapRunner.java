@@ -1,7 +1,10 @@
 package com.neobank.identityservice.config;
 
+import com.neobank.identityservice.model.Profile;
 import com.neobank.identityservice.model.Role;
 import com.neobank.identityservice.model.User;
+import com.neobank.identityservice.model.UserStatus;
+import com.neobank.identityservice.repository.ProfileRepository;
 import com.neobank.identityservice.repository.UserRepository;
 import com.neobank.identityservice.util.EmailNormalizer;
 import org.slf4j.Logger;
@@ -9,85 +12,112 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.env.Environment;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.net.URI;
-import java.util.Arrays;
-import java.util.Locale;
+import java.nio.charset.StandardCharsets;
 
+/**
+ * Administrateur initial (CONTRAT.md §10.1) : au démarrage, si la base ne contient AUCUN administrateur et que
+ * {@code INITIAL_ADMIN_EMAIL} et {@code INITIAL_ADMIN_PASSWORD} sont fournis (secrets : .env ou Secret Kubernetes),
+ * crée ce compte en ROLE_ADMIN, ou promeut le compte existant de même email.
+ * <p>
+ * Dès qu'un administrateur existe, ne fait plus rien : changer ces variables plus tard ne donne aucun droit.
+ * Les administrateurs suivants sont nommés avec {@code infra/make-admin.sh}.
+ */
 @Component
 public class AdminBootstrapRunner implements ApplicationRunner {
+
+    static final int MIN_PASSWORD_LENGTH = 12;
+    private static final int MAX_PASSWORD_BYTES = 72;   // limite de BCrypt, comme à l'inscription
 
     private static final Logger logger = LoggerFactory.getLogger(AdminBootstrapRunner.class);
 
     private final UserRepository userRepository;
-    private final Environment environment;
-    private final boolean bootstrapOnly;
-    private final String bootstrapEmail;
+    private final ProfileRepository profileRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final String email;
+    private final String password;
+    private final String firstName;
+    private final String lastName;
 
     public AdminBootstrapRunner(
             UserRepository userRepository,
+            ProfileRepository profileRepository,
+            PasswordEncoder passwordEncoder,
             Environment environment
     ) {
         this.userRepository = userRepository;
-        this.environment = environment;
-        this.bootstrapOnly = environment.getProperty("identity.admin.bootstrap-only", Boolean.class, false);
-        this.bootstrapEmail = environment.getProperty("identity.admin.bootstrap-email", "");
+        this.profileRepository = profileRepository;
+        this.passwordEncoder = passwordEncoder;
+        this.email = environment.getProperty("identity.admin.initial-email", "").trim();
+        this.password = environment.getProperty("identity.admin.initial-password", "");
+        this.firstName = environment.getProperty("identity.admin.initial-first-name", "Admin").trim();
+        this.lastName = environment.getProperty("identity.admin.initial-last-name", "NeoBank").trim();
     }
 
     @Override
+    @Transactional
     public void run(ApplicationArguments args) {
-        if (!bootstrapOnly && bootstrapEmail.isBlank()) {
+        if (email.isEmpty() && password.isEmpty()) {
+            return;   // fonctionnalité non demandée
+        }
+        validate();
+
+        if (userRepository.existsByRole(Role.ROLE_ADMIN)) {
+            logger.info("Initial admin provisioning skipped: an administrator already exists");
             return;
         }
-        if (!bootstrapOnly) {
-            throw new IllegalStateException(
-                    "Le provisionnement admin exige identity.admin.bootstrap-only=true"
-            );
-        }
 
-        String[] activeProfiles = environment.getActiveProfiles();
-        if (!Arrays.asList(activeProfiles).contains("local")
-                || Arrays.asList(activeProfiles).contains("prod")) {
-            throw new IllegalStateException(
-                    "Le provisionnement admin ponctuel est autorisé uniquement avec le profil local explicite"
-            );
-        }
-        if (bootstrapEmail.isBlank()) {
-            throw new IllegalStateException("identity.admin.bootstrap-email doit désigner un compte existant");
-        }
-        requireLoopbackDatabase();
+        String normalizedEmail = EmailNormalizer.normalize(email);
+        userRepository.findByEmail(normalizedEmail).ifPresentOrElse(
+                this::promote,
+                () -> create(normalizedEmail)
+        );
+    }
 
-        String normalizedEmail = EmailNormalizer.normalize(bootstrapEmail);
-        User user = userRepository.findByEmail(normalizedEmail)
-                .orElseThrow(() -> new IllegalStateException(
-                        "Aucun compte existant ne correspond à l'adresse indiquée"
-                ));
-        if (user.getRole() != Role.ROLE_ADMIN) {
-            user.setRole(Role.ROLE_ADMIN);
-            userRepository.saveAndFlush(user);
-            logger.info("Local admin role provisioned for user id {}", user.getId());
-        } else {
-            logger.info("User id {} already has the local admin role", user.getId());
+    /** Configuration incomplète ou faible : on refuse de démarrer plutôt que de créer un admin fragile. */
+    private void validate() {
+        if (email.isEmpty() || password.isEmpty()) {
+            throw new IllegalStateException(
+                    "INITIAL_ADMIN_EMAIL et INITIAL_ADMIN_PASSWORD doivent être fournis ensemble");
+        }
+        if (!email.contains("@") || email.length() > 255) {
+            throw new IllegalStateException("INITIAL_ADMIN_EMAIL n'est pas une adresse email valide");
+        }
+        if (password.length() < MIN_PASSWORD_LENGTH) {
+            throw new IllegalStateException(
+                    "INITIAL_ADMIN_PASSWORD doit contenir au moins " + MIN_PASSWORD_LENGTH + " caractères");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_PASSWORD_BYTES) {
+            throw new IllegalStateException(
+                    "INITIAL_ADMIN_PASSWORD ne peut pas dépasser " + MAX_PASSWORD_BYTES + " octets en UTF-8");
+        }
+        if (firstName.isEmpty() || firstName.length() > 100 || lastName.isEmpty() || lastName.length() > 100) {
+            throw new IllegalStateException("Le prénom et le nom de l'administrateur initial font 1 à 100 caractères");
         }
     }
 
-    private void requireLoopbackDatabase() {
-        String jdbcUrl = environment.getProperty("spring.datasource.url", "");
-        String host;
-        try {
-            host = URI.create(jdbcUrl.substring("jdbc:".length())).getHost();
-        } catch (RuntimeException exception) {
-            throw new IllegalStateException(
-                    "Le provisionnement admin est limité à une base PostgreSQL locale (localhost)",
-                    exception
-            );
-        }
-        if (host == null || !Arrays.asList("localhost", "127.0.0.1", "::1")
-                .contains(host.toLowerCase(Locale.ROOT))) {
-            throw new IllegalStateException(
-                    "Le provisionnement admin est limité à une base PostgreSQL locale (localhost)"
-            );
-        }
+    /** Compte déjà inscrit : il devient ADMIN. Son mot de passe n'est pas changé. */
+    private void promote(User user) {
+        user.setRole(Role.ROLE_ADMIN);
+        userRepository.saveAndFlush(user);
+        logger.info("Initial admin: existing user id {} promoted to ROLE_ADMIN", user.getId());
+    }
+
+    private void create(String normalizedEmail) {
+        User admin = userRepository.saveAndFlush(User.builder()
+                .email(normalizedEmail)
+                .passwordHash(passwordEncoder.encode(password))
+                .role(Role.ROLE_ADMIN)
+                .status(UserStatus.ACTIVE)   // pas de KYC pour un compte d'administration
+                .build());
+        profileRepository.save(Profile.builder()
+                .user(admin)
+                .firstName(firstName)
+                .lastName(lastName)
+                .build());
+        logger.info("Initial admin: account id {} created with ROLE_ADMIN", admin.getId());
     }
 }

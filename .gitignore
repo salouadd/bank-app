@@ -14,6 +14,10 @@ infra/keys/
 # Données personnelles (pièces KYC envoyées en local)
 uploads/
 
+# Pipeline Jenkins : dépôt Maven local et rapports de scans
+.m2-ci/
+reports/
+
 # Build Maven
 target/
 !.mvn/wrapper/maven-wrapper.jar

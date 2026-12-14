@@ -1,6 +1,7 @@
 #!/bin/sh
 # Donne le rôle ADMIN à un utilisateur DÉJÀ inscrit (CONTRAT.md §10.1, solution « script SQL ponctuel »).
-# AdminBootstrapRunner d'Identity refuse de tourner quand la base n'est pas sur localhost : en Compose, on passe par ici.
+# Le PREMIER administrateur est créé au démarrage par Identity (INITIAL_ADMIN_EMAIL / INITIAL_ADMIN_PASSWORD dans .env) ;
+# ce script sert à nommer les administrateurs suivants.
 #
 # Usage, depuis la racine, plateforme démarrée :
 #   sh infra/make-admin.sh admin@example.com

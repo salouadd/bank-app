@@ -110,6 +110,9 @@ services:
       IDENTITY_KYC_STORAGE_PROVIDER: local
       IDENTITY_KYC_STORAGE_ROOT: /app/uploads/kyc
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092          # producteur Kafka (étape 7)
+      # Administrateur initial : créé au démarrage si la base n'a encore AUCUN admin (CONTRAT.md §10.1)
+      INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
+      INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
     volumes:
       - ./infra/keys:/run/keys:ro
       - kyc_data:/app/uploads

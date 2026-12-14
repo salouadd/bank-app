@@ -26,7 +26,10 @@ docker compose up -d --build
 docker compose ps               # attendre que les services soient "healthy"
 ```
 
-Premier administrateur : s'inscrire normalement, puis `sh infra/make-admin.sh <email>`, puis se reconnecter.
+Premier administrateur : renseigner `INITIAL_ADMIN_EMAIL` et `INITIAL_ADMIN_PASSWORD` (12 caractères minimum) dans
+`.env` avant le premier démarrage. Identity crée ce compte (ou promeut le compte inscrit avec cet email) tant que la
+base ne contient aucun administrateur ; ensuite, ces variables sont ignorées. Pour nommer d'autres administrateurs :
+`sh infra/make-admin.sh <email>`, puis l'utilisateur se reconnecte.
 
 ### Exemple
 
