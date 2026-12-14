@@ -280,11 +280,12 @@ pipeline {
                     docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml -f ci/docker-compose.dast.yml ps
 
                     chmod 777 reports/zap   # ZAP écrit ses rapports avec l'utilisateur "zap" de son image
+                    cp ci/zap-rules.tsv reports/zap/zap-rules.tsv   # avertissements voulus ignorés, avec leur raison
                     zap() {   # $1 = nom du rapport, $2 = cible
                         echo "===== ZAP baseline $2"
                         docker run --rm --network "${COMPOSE_PROJECT}_backend" \
                             -v "$WORKSPACE/reports/zap:/zap/wrk:rw" "$ZAP_IMAGE" \
-                            zap-baseline.py -t "$2" -r "$1.html" -J "$1.json" -I || true
+                            zap-baseline.py -t "$2" -c zap-rules.tsv -r "$1.html" -J "$1.json" -I || true
                     }
                     zap zap-frontend http://frontend:8080
                     zap zap-gateway  http://api-gateway:8080

@@ -1,0 +1,3 @@
+# Règles ZAP baseline (-c) : ID<TAB>IGNORE|WARN|FAIL<TAB>(raison). Seuls les avertissements voulus sont ignorés.
+10049	IGNORE	(Cacheabilité voulue : /assets/ hashés en cache 1 an immutable, index.html no-cache, API no-store)
+10109	IGNORE	(Information : application monopage React, pas un défaut)

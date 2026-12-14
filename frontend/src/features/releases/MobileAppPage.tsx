@@ -142,7 +142,7 @@ function ReleaseDetails({ release }: { release: Release }) {
               <p className="mt-4 rounded-xl bg-amber-300/10 p-4 text-xs text-amber-100" role="note">
                 Cette page est ouverte avec l’adresse « localhost », qu’un téléphone ne peut pas
                 joindre. Ouvrez-la avec l’adresse réseau de l’ordinateur (par exemple
-                http://192.168.1.20:5173) pour obtenir un QR code utilisable.
+                http://192.168.x.x:5173) pour obtenir un QR code utilisable.
               </p>
             ) : (
               <>
