@@ -150,8 +150,9 @@ class RateLimitIntegrationTests {
 
     @Test
     void healthNEstJamaisLimite() {
-        for (int i = 0; i < 10; i++) {
-            webTestClient.get().uri("/actuator/health")
+        // /healthz = sonde publique ; /actuator/** est réservé aux ADMIN (SecurityConfig)
+        for (int i = 0; i < 50; i++) {
+            webTestClient.get().uri("/healthz")
                     .exchange()
                     .expectStatus().isOk();
         }

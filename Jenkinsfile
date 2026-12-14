@@ -100,6 +100,8 @@ pipeline {
         stage('Unit Tests') {
             when { expression { params.RUN_TESTS != false } }
             steps {
+                // Un test en échec fait échouer le build, mais n'empêche pas les scans de sécurité qui suivent
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                 script {
                     def network = "neobank-test-${env.BUILD_NUMBER}"
                     def database = "neobank-test-db-${env.BUILD_NUMBER}"
@@ -167,6 +169,7 @@ pipeline {
                         mvn --batch-mode --no-transfer-progress -Dmaven.repo.local="$M2_REPO" test
                     '''
                 }
+                }
             }
             post {
                 always {
@@ -178,6 +181,7 @@ pipeline {
 
         stage('Frontend (lint, tests, build)') {
             steps {
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                 sh '''
                     docker run --rm \
                         --user "$(id -u):$(id -g)" \
@@ -186,6 +190,7 @@ pipeline {
                         node:24-alpine \
                         sh -c "npm ci && npm run lint && npm run test -- --run && npm audit --audit-level=high && npm run build"
                 '''
+                }
             }
         }
 
