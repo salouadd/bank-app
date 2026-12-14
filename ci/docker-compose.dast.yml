@@ -1,0 +1,12 @@
+# Surcharge de docker-compose.yml pour la pile de test du DAST (stage "DAST" du Jenkinsfile) :
+# aucun port publié sur l'hôte (OWASP ZAP rejoint le réseau "backend" de la pile), pour ne pas gêner une pile
+# déjà lancée sur la machine. Les outils kafka-ui et redisinsight ne sont pas démarrés.
+services:
+  api-gateway:
+    ports: !reset []
+  frontend:
+    ports: !reset []
+  kafka-ui:
+    profiles: [tools]
+  redisinsight:
+    profiles: [tools]

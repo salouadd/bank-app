@@ -51,11 +51,22 @@ public class TransferService {
                 TransferStatus.PENDING, req.reference(), TransferType.INTERNAL), caller);
     }
 
+    /**
+     * Compte source d'un ordre (interne, SEPA, instantané) : il doit appartenir à l'appelant, quel que soit son rôle.
+     * Core Banking laisse un ADMIN lire tous les comptes (back-office) ; sans ce contrôle, un ADMIN pourrait virer
+     * l'argent d'un client. Pour alimenter un compte, l'ADMIN utilise le dépôt de Core Banking (CONTRAT.md §4.2).
+     * Même réponse 404 qu'un compte inexistant : on ne révèle pas qu'il existe.
+     */
     CoreAccount account(String iban, Caller caller) {
+        CoreAccount account;
         try {
-            return coreBanking.findAccount(iban, caller.token());
+            account = coreBanking.findAccount(iban, caller.token());
         } catch (CoreBankingException e) {
             throw e.toResponse();
         }
+        if (!caller.userId().equals(account.customerId())) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Account not found");
+        }
+        return account;
     }
 }

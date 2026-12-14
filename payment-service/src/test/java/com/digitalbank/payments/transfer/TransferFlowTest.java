@@ -106,6 +106,55 @@ class TransferFlowTest {
         verify(core, never()).transferAsUser(anyString(), anyString(), any(), anyString(), anyString(), anyString());
     }
 
+    /** Un ADMIN lit tous les comptes dans Core Banking : Core Banking lui renvoie le compte d'un client. */
+    private Caller adminLisantLeCompteDAlice() {
+        Caller admin = new Caller(UUID.randomUUID(), "admin-jwt");
+        when(core.findAccount(ALICE_IBAN, "admin-jwt"))
+                .thenReturn(new CoreAccount(UUID.randomUUID(), ALICE_IBAN, alice.userId(), "EUR", "ACTIVE"));
+        coreAccepte();
+        return admin;
+    }
+
+    private void aucunOrdreNiMouvement() {
+        verify(repository, never()).saveAndFlush(any());
+        verify(core, never()).transferAsUser(anyString(), anyString(), any(), anyString(), anyString(), anyString());
+    }
+
+    private static void est404(Throwable e) {
+        assertThat(e).isInstanceOfSatisfying(ResponseStatusException.class,
+                r -> assertThat(r.getStatusCode().value()).isEqualTo(404));
+    }
+
+    @Test
+    void admin_virementInterneDepuisLeCompteDUnClient_404_sansOrdreNiMouvement() {
+        Caller admin = adminLisantLeCompteDAlice();
+
+        assertThatThrownBy(() -> internal.transfer(admin, "k-admin-1", request())).satisfies(TransferFlowTest::est404);
+        aucunOrdreNiMouvement();
+    }
+
+    @Test
+    void admin_sepaDepuisLeCompteDUnClient_404_sansOrdreNiMouvement() {
+        Caller admin = adminLisantLeCompteDAlice();
+        UUID beneficiaireDeLAdmin = beneficiaireDe(admin);
+
+        assertThatThrownBy(() -> sepa.send(admin, "k-admin-2",
+                new SepaRequest(ALICE_IBAN, beneficiaireDeLAdmin, BigDecimal.TEN, null)))
+                .satisfies(TransferFlowTest::est404);
+        aucunOrdreNiMouvement();
+    }
+
+    @Test
+    void admin_instantaneDepuisLeCompteDUnClient_404_sansOrdreNiMouvement() {
+        Caller admin = adminLisantLeCompteDAlice();
+        UUID beneficiaireDeLAdmin = beneficiaireDe(admin);
+
+        assertThatThrownBy(() -> instant.send(admin, "k-admin-3",
+                new SepaRequest(ALICE_IBAN, beneficiaireDeLAdmin, BigDecimal.TEN, null)))
+                .satisfies(TransferFlowTest::est404);
+        aucunOrdreNiMouvement();
+    }
+
     @Test
     void coreBankingIndisponible_503_puisRepriseAvecLaMemeCle() {
         when(core.transferAsUser(anyString(), anyString(), any(), anyString(), anyString(), anyString()))
@@ -143,8 +192,12 @@ class TransferFlowTest {
     }
 
     private UUID beneficiaire() {
+        return beneficiaireDe(alice);
+    }
+
+    private UUID beneficiaireDe(Caller owner) {
         Beneficiary b = mock(Beneficiary.class);
-        when(b.getCustomerId()).thenReturn(alice.userId());
+        when(b.getCustomerId()).thenReturn(owner.userId());
         when(b.getIban()).thenReturn(BOB_IBAN);
         UUID id = UUID.randomUUID();
         when(beneficiaries.findById(id)).thenReturn(Optional.of(b));
