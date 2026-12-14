@@ -53,12 +53,28 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: neobank
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.tls.certresolver: le
+    traefik.ingress.kubernetes.io/router.middlewares: neobank-hsts@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
-    - http:
+    - host: tadbir-bank.duckdns.org
+      http:
         paths:
           - path: /
             pathType: Prefix
             backend:
               service: {name: frontend, port: {number: 8080}}
+---
+# HSTS : le navigateur n'utilisera plus que HTTPS pour ce domaine pendant 1 an
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: hsts
+spec:
+  headers:
+    stsSeconds: 31536000
+    stsIncludeSubdomains: true

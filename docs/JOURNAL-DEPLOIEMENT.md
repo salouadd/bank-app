@@ -32,6 +32,8 @@ Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fai
 18. [Reste à faire](#18-reste-à-faire)
 19. [Déploiement de NeoBank sur K3s](#19-déploiement-de-neobank-sur-k3s)
 20. [Sauvegardes PostgreSQL](#20-sauvegardes-postgresql)
+21. [CSP stricte (retrait de unsafe-inline)](#21-csp-stricte-retrait-de-unsafe-inline)
+22. [HTTPS et nom de domaine](#22-https-et-nom-de-domaine)
 
 ---
 
@@ -585,3 +587,43 @@ infra/backup/fetch-latest-backup.sh
 # restaurer (sur une base vide)
 gzip -dc neobank-AAAAMMJJ-HHMMSS.sql.gz | psql -U postgres -d postgres
 ```
+
+---
+
+## 21. CSP stricte (retrait de unsafe-inline)
+
+**Pourquoi** : ZAP signalait `style-src 'unsafe-inline'` dans la politique de sécurité du contenu (CSP). Ce réglage permet d'injecter du CSS dans la page, une technique utilisée pour voler des données affichées. C'était le dernier avertissement de ZAP.
+
+**Ce qui a été fait :**
+- `frontend/nginx.conf` : `style-src 'self'`.
+- Les quelques `style={...}` de React ne sont pas concernés : ils passent par le DOM (CSSOM), que la CSP n'interdit pas, contrairement aux balises `<style>` ou aux attributs `style` écrits directement dans le HTML.
+- **Un test automatique dans Chromium** (Playwright) a parcouru **24 pages**, en visiteur, client et admin, en thème clair et sombre, et a enregistré chaque violation CSP.
+- **Une alerte cachée découverte** : la bibliothèque zod v4 teste `new Function` au premier usage (pour compiler les schémas), ce que `script-src 'self'` refuse. Corrigé avec `frontend/src/zodConfig.ts` (`z.config({ jitless: true })`) : la validation reste identique, sans `eval`.
+- Résultat : **0 violation CSP**, affichage intact (vérifié sur captures d'écran), lint et 63 tests du frontend OK. Déployé en version `63dcbe1`. Seule l'image du frontend a été reconstruite ; les 7 autres ont reçu la nouvelle étiquette, avec une empreinte identique.
+
+---
+
+## 22. HTTPS et nom de domaine
+
+**Pourquoi** : en HTTP, mots de passe et jetons JWT circulent en clair. Un certificat reconnu par les navigateurs nécessite un nom de domaine. Sans Elastic IP (pour ne rien payer quand le serveur est arrêté), l'IP change à chaque démarrage : il faut donc un DNS dynamique.
+
+**Choix** : **DuckDNS**, gratuit, domaine `tadbir-bank.duckdns.org`, avec un certificat **Let's Encrypt** géré par Traefik, l'Ingress déjà en place dans K3s.
+
+| Élément | Détail |
+|---|---|
+| Terraform (stage 1) | Port **443** ouvert (règle `https` du groupe de sécurité). |
+| `infra/duckdns/setup-duckdns.sh` | Lancé sur le serveur. Le token est saisi sans écho et stocké dans `/etc/duckdns/token` (root, 0600). Un timer systemd met à jour l'IP **au démarrage puis toutes les 10 min** ; l'IP vient des métadonnées de l'instance (IMDSv2). Le token n'apparaît jamais dans la ligne de commande. |
+| `k8s/cluster/traefik-config.yaml` | Redirection permanente HTTP vers HTTPS. Résolveur ACME `le` avec défi **HTTP-01** sur le port 80. Certificats stockés sur un volume persistant (pas de nouvelle demande à chaque redémarrage). Stratégie `Recreate` (volume RWO). |
+| `k8s/30-frontend.yaml` | L'Ingress répond seulement pour `tadbir-bank.duckdns.org`, en HTTPS. Un Middleware Traefik ajoute **HSTS** (1 an). |
+
+**Problèmes rencontrés :**
+1. `tlsChallenge: {}` : le chart Helm ignore une valeur vide, et Traefik répondait « challenge not specified ». Corrigé avec une valeur explicite.
+2. Le défi TLS-ALPN (port 443) a ensuite échoué (« unrecognized name »), la validation tombant pendant le redémarrage de Traefik. Comme Let's Encrypt bloque après 5 échecs par heure, je suis passé au défi **HTTP-01**. Avant de relancer, j'ai vérifié que `/.well-known/acme-challenge/` répondait 404 et non par la redirection. Certificat obtenu du premier coup.
+
+**Vérifications depuis Internet** (14/12/2026) :
+- `http://` renvoie 301 vers `https://`.
+- Certificat Let's Encrypt valide jusqu'au 14/03/2027, renouvelé automatiquement par Traefik.
+- En-têtes HSTS, CSP et X-Frame-Options présents.
+- TLS 1.2 et 1.3 acceptés, TLS 1.1 refusé.
+- L'accès direct par l'IP ne sert plus l'application (404).
+- Test de bout en bout en HTTPS : inscription, connexion, rôles, dépôt, virement 80/20, notification Kafka, coach, actuator bloqué. Tout est OK.

@@ -1,4 +1,8 @@
-# Traefik (kube-system) : conserver l'IP réelle du client (rate limiting par IP du gateway)
+# Traefik (kube-system) :
+# - IP réelle du client conservée (rate limiting par IP du gateway)
+# - HTTP -> HTTPS (redirection permanente)
+# - certificats Let's Encrypt (défi HTTP-01 sur le port 80, prioritaire sur la redirection), stockés sur un volume persistant
+#   pour ne pas en redemander un à chaque redémarrage (limites de Let's Encrypt)
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig
 metadata:
@@ -9,3 +13,24 @@ spec:
     service:
       spec:
         externalTrafficPolicy: Local
+    ports:
+      web:
+        http:
+          redirections:
+            entryPoint:
+              to: websecure
+              scheme: https
+              permanent: true
+    persistence:
+      enabled: true
+      storageClass: local-path
+      size: 128Mi
+    deployment:
+      strategy:
+        type: Recreate
+    certificatesResolvers:
+      le:
+        acme:
+          storage: /data/acme.json
+          httpChallenge:
+            entryPoint: web
