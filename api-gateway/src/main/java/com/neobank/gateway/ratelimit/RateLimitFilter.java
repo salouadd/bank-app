@@ -47,8 +47,9 @@ public class RateLimitFilter implements WebFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         String path = normalize(exchange.getRequest().getPath().value());
-        // Désactivable par configuration ; les sondes de santé (Swarm/Kubernetes) ne sont jamais limitées
-        if (!conf.enabled() || path.equals("/actuator/health") || path.startsWith("/actuator/health/")) {
+        // Désactivable par configuration ; les sondes de santé (Swarm/Kubernetes, /healthz) ne sont jamais limitées
+        if (!conf.enabled() || path.equals("/healthz")
+                || path.equals("/actuator/health") || path.startsWith("/actuator/health/")) {
             return chain.filter(exchange);
         }
 

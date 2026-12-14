@@ -100,6 +100,8 @@ pipeline {
         stage('Unit Tests') {
             when { expression { params.RUN_TESTS != false } }
             steps {
+                // Un test en échec fait échouer le build, mais n'empêche pas les scans de sécurité qui suivent
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                 script {
                     def network = "neobank-test-${env.BUILD_NUMBER}"
                     def database = "neobank-test-db-${env.BUILD_NUMBER}"
@@ -167,6 +169,7 @@ pipeline {
                         mvn --batch-mode --no-transfer-progress -Dmaven.repo.local="$M2_REPO" test
                     '''
                 }
+                }
             }
             post {
                 always {
@@ -178,6 +181,7 @@ pipeline {
 
         stage('Frontend (lint, tests, build)') {
             steps {
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                 sh '''
                     docker run --rm \
                         --user "$(id -u):$(id -g)" \
@@ -186,6 +190,7 @@ pipeline {
                         node:24-alpine \
                         sh -c "npm ci && npm run lint && npm run test -- --run && npm audit --audit-level=high && npm run build"
                 '''
+                }
             }
         }
 
@@ -220,16 +225,19 @@ pipeline {
 
         stage('SCA - dépendances (Trivy)') {
             steps {
-                // pom.xml (Maven) et package-lock.json (npm) de tout le dépôt
+                // Après "Package" : JAR construits (toutes les dépendances embarquées, transitives comprises) et
+                // package-lock.json. "rootfs" lit les JAR, "fs" ne lit que les pom.xml. --offline-scan : Trivy
+                // n'interroge pas Maven Central (réponses 429 en CI) ; ses bases restent dans le volume trivy-cache.
                 sh '''
-                    docker run --rm -v "$WORKSPACE:/src" -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
-                        fs --scanners vuln --severity HIGH,CRITICAL --exit-code 0 \
+                    docker run --rm -v "$WORKSPACE:/src:ro" -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+                        rootfs --offline-scan --scanners vuln --severity HIGH,CRITICAL --exit-code 0 \
                         --skip-dirs /src/.m2-ci --skip-dirs /src/frontend/node_modules --skip-dirs /src/reports \
                         --format table /src
-                    docker run --rm -v "$WORKSPACE:/src" -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
-                        fs --scanners vuln --exit-code 0 \
+                    docker run --rm -v "$WORKSPACE:/src:ro" -v "$WORKSPACE/reports/trivy:/reports" \
+                        -v trivy-cache:/root/.cache "$TRIVY_IMAGE" \
+                        rootfs --offline-scan --scanners vuln --exit-code 0 \
                         --skip-dirs /src/.m2-ci --skip-dirs /src/frontend/node_modules --skip-dirs /src/reports \
-                        --format json --output /src/reports/trivy/trivy-fs.json /src
+                        --format json --output /reports/trivy-dependencies.json /src
                 '''
             }
         }
@@ -239,7 +247,7 @@ pipeline {
                 // Secrets et clés JWT jetables pour la pile de test (exclus de Git), puis build des 8 images
                 sh '''
                     sh ci/gen-test-env.sh
-                    docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml -f ci/docker-compose.dast.yml build
+                    docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml -f ci/docker-compose.dast.yml build --pull
                 '''
             }
         }
@@ -253,9 +261,9 @@ pipeline {
                         echo "===== Trivy image $image"
                         docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
                             -v "$WORKSPACE/reports/trivy:/reports" "$TRIVY_IMAGE" \
-                            image --scanners vuln --exit-code 0 --format json --output "/reports/trivy-image-$s.json" "$image"
+                            image --offline-scan --scanners vuln --exit-code 0 --format json --output "/reports/trivy-image-$s.json" "$image"
                         docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
-                            "$TRIVY_IMAGE" image --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --quiet \
+                            "$TRIVY_IMAGE" image --offline-scan --scanners vuln --severity HIGH,CRITICAL --exit-code 0 --quiet \
                             --format table "$image" | grep -E "^Total|^Report Summary|│ .*(jar|alpine|ubuntu|debian|node)" || true
                     done
                 '''

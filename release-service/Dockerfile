@@ -12,7 +12,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler
 FROM eclipse-temurin:21-jre-noble
 
 # curl : pour le HEALTHCHECK
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 COPY --from=build /workspace/target/release-service-0.0.1-SNAPSHOT.jar /app/app.jar

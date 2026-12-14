@@ -10,7 +10,7 @@ RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler
 FROM eclipse-temurin:21-jre
 WORKDIR /app
 # curl : pour le HEALTHCHECK ; utilisateur non root (CONTRAT.md §9)
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get upgrade -y && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r app && useradd -r -g app app
 COPY --from=build /app/target/notification-service-0.0.1-SNAPSHOT.jar app.jar

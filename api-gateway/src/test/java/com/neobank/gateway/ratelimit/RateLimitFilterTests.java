@@ -104,6 +104,14 @@ class RateLimitFilterTests {
     }
 
     @Test
+    void laSondePubliqueHealthzNEstJamaisLimitee() {
+        filtre(false, true).filter(requete(HttpMethod.GET, "/healthz"), chaine).block();
+
+        assertThat(suite).isTrue();
+        assertThat(appels).isEmpty();
+    }
+
+    @Test
     void siRedisEstEnPanneLaRequetePasseFailOpen() {
         RateLimitGate enPanne = (bucket, cle) -> Mono.error(new IllegalStateException("Redis injoignable"));
         MockServerWebExchange exchange = requete(HttpMethod.POST, "/api/users/login");

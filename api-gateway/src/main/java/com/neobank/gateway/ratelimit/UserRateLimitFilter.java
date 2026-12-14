@@ -44,7 +44,7 @@ public class UserRateLimitFilter implements WebFilter, Ordered {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         String path = exchange.getRequest().getPath().value();
-        if (!conf.enabled() || path.startsWith("/actuator/health")) {
+        if (!conf.enabled() || path.equals("/healthz") || path.startsWith("/actuator/health")) {
             return chain.filter(exchange);
         }
         return ReactiveSecurityContextHolder.getContext()
