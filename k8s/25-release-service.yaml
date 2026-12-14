@@ -37,7 +37,7 @@ spec:
             - {name: RELEASE_STORAGE_ROOT, value: "/app/data"}
             - {name: RELEASE_UPLOAD_TMP, value: "/app/data/tmp"}
             - {name: RELEASE_PACKAGE_NAME, value: "com.neobank.mobile"}
-            - {name: RELEASE_TRUSTED_SIGNER_SHA256, value: ""}
+            - {name: RELEASE_TRUSTED_SIGNER_SHA256, value: "2D:1A:AB:37:13:A4:18:D7:D1:A2:E0:39:1E:B0:08:03:F8:95:33:A2:EE:D1:5D:21:E5:91:83:89:E9:D4:A9:EE"}
           resources:
             requests: {cpu: 100m, memory: 384Mi}
             limits: {memory: 640Mi}
