@@ -1,0 +1,35 @@
+#!/bin/bash
+# Premier démarrage : swap, Docker, outils hôte et authentification ECR (plan_dep.pdf §12.3).
+set -euxo pipefail
+exec > >(tee -a /var/log/neobank-bootstrap.log) 2>&1
+
+# Swap : marge pour les JVM sur 8 GiB (swappiness basse : le swap ne sert qu'en secours)
+if ! swapon --show | grep -q /swapfile; then
+  fallocate -l ${swap_size_gb}G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+echo 'vm.swappiness=10' > /etc/sysctl.d/99-neobank.conf
+sysctl --system
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update
+apt-get upgrade -y
+apt-get install -y docker.io amazon-ecr-credential-helper curl jq unzip ca-certificates
+systemctl enable --now docker
+usermod -aG docker ubuntu
+
+# AWS CLI v2 (snap officiel)
+snap install aws-cli --classic
+
+# docker pull depuis ECR avec les identifiants du rôle de l'instance (aucune clé stockée)
+install -d -o ubuntu -g ubuntu /home/ubuntu/.docker
+cat > /home/ubuntu/.docker/config.json <<JSON
+{ "credsStore": "ecr-login" }
+JSON
+chown ubuntu:ubuntu /home/ubuntu/.docker/config.json
+echo 'export AWS_REGION=${region}' > /etc/profile.d/neobank.sh
+
+touch /var/lib/neobank-bootstrap-done
