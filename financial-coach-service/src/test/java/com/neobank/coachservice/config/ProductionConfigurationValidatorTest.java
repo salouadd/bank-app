@@ -98,15 +98,35 @@ class ProductionConfigurationValidatorTest {
     void requiresSecureConfiguredScaProvider() {
         assertThatThrownBy(() -> new ProductionConfigurationValidator(
                 DATABASE_URL, DATABASE_USER, DATABASE_PASSWORD, AI_KEY, AI_BASE_URL,
-                JWKS_URI, ISSUER, AUDIENCE, TRANSACTION_URL, "http://sca.example.com", SCA_TOKEN
+                JWKS_URI, ISSUER, AUDIENCE, TRANSACTION_URL, "http://sca.example.com", SCA_TOKEN, false, ""
         )).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("SCA_PROVIDER_BASE_URL");
 
         assertThatThrownBy(() -> new ProductionConfigurationValidator(
                 DATABASE_URL, DATABASE_USER, DATABASE_PASSWORD, AI_KEY, AI_BASE_URL,
-                JWKS_URI, ISSUER, AUDIENCE, TRANSACTION_URL, SCA_URL, ""
+                JWKS_URI, ISSUER, AUDIENCE, TRANSACTION_URL, SCA_URL, "", false, ""
         )).isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("SCA_PROVIDER_API_TOKEN");
+    }
+
+    @Test
+    void totpModeNeedsNoExternalProviderButARealEncryptionKey() {
+        String realKey = java.util.Base64.getEncoder().encodeToString(
+                "0123456789abcdef0123456789abcdef".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        new ProductionConfigurationValidator(
+                DATABASE_URL, DATABASE_USER, DATABASE_PASSWORD, AI_KEY, AI_BASE_URL,
+                JWKS_URI, ISSUER, AUDIENCE, TRANSACTION_URL, "", "", true, realKey);
+
+        assertThatThrownBy(() -> new ProductionConfigurationValidator(
+                DATABASE_URL, DATABASE_USER, DATABASE_PASSWORD, AI_KEY, AI_BASE_URL,
+                JWKS_URI, ISSUER, AUDIENCE, TRANSACTION_URL, "", "", true, "")
+        ).isInstanceOf(IllegalStateException.class).hasMessageContaining("SCA_TOTP_ENCRYPTION_KEY");
+
+        String zeroKey = java.util.Base64.getEncoder().encodeToString(new byte[32]);
+        assertThatThrownBy(() -> new ProductionConfigurationValidator(
+                DATABASE_URL, DATABASE_USER, DATABASE_PASSWORD, AI_KEY, AI_BASE_URL,
+                JWKS_URI, ISSUER, AUDIENCE, TRANSACTION_URL, "", "", true, zeroKey)
+        ).isInstanceOf(IllegalStateException.class).hasMessageContaining("placeholder");
     }
 
     private ProductionConfigurationValidator newValidator(
@@ -121,6 +141,6 @@ class ProductionConfigurationValidatorTest {
             String transactionUrl) {
         return new ProductionConfigurationValidator(
                 databaseUrl, databaseUser, databasePassword, aiKey, aiBaseUrl,
-                jwksUri, issuer, audience, transactionUrl, SCA_URL, SCA_TOKEN);
+                jwksUri, issuer, audience, transactionUrl, SCA_URL, SCA_TOKEN, false, "");
     }
 }

@@ -15,6 +15,7 @@ import java.util.UUID;
 public interface VaultLedgerEntryRepository extends JpaRepository<VaultLedgerEntry, UUID> {
     Optional<VaultLedgerEntry> findByUserIdAndIdempotencyKey(UUID userId, String idempotencyKey);
     List<VaultLedgerEntry> findAllByUserIdOrderByCreatedAtAsc(UUID userId);
+    boolean existsByUserIdAndVaultId(UUID userId, UUID vaultId);
 
     @Modifying
     @Query(value = """

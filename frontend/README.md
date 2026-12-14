@@ -1,5 +1,7 @@
 # Tadbir Frontend
 
+> Explication complète (fonctionnement, sécurité, questions du jury) : [README-SOUTENANCE.md](README-SOUTENANCE.md).
+
 Application React unique pour Tadbir. Le navigateur appelle exclusivement l’`api-gateway`, avec
 des chemins relatifs `/api/...` ; aucun microservice n’est exposé directement au frontend.
 

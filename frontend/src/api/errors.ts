@@ -112,8 +112,12 @@ const codeMessages: Record<string, string> = {
   NOT_FOUND: 'La ressource demandée est introuvable.',
   PAYLOAD_TOO_LARGE: 'Le fichier ou la demande dépasse la taille maximale autorisée.',
   SCA_ATTEMPTS_EXCEEDED: 'Le nombre de tentatives de vérification est dépassé.',
+  SCA_ENROLLMENT_REQUIRED:
+    'Activez d’abord la double authentification dans les Paramètres (application d’authentification).',
+  SCA_LOCKED: 'Trop de codes erronés : la validation est bloquée pendant 15 minutes.',
   SCA_CHALLENGE_EXPIRED: 'La vérification de sécurité a expiré.',
-  SCA_VERIFICATION_FAILED: 'La vérification de sécurité a échoué.',
+  SCA_VERIFICATION_FAILED:
+    'Code incorrect ou déjà utilisé. Saisissez le code actuel de votre application.',
   SERVICE_UNAVAILABLE: 'Service momentanément indisponible.',
   TOO_MANY_REQUESTS: 'Trop de tentatives, réessayez dans une minute.',
   UNAUTHORIZED: 'Identifiants incorrects ou session expirée.',

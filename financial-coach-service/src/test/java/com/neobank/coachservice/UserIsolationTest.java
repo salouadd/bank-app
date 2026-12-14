@@ -117,7 +117,8 @@ class UserIsolationTest {
     @Test
     void vaultOperationsRejectResourcesNotOwnedByAuthenticatedUser() {
         SmartVaultRepository vaultRepository = mock(SmartVaultRepository.class);
-        SmartVaultService service = new SmartVaultService(vaultRepository, mock(AuditLogRepository.class));
+        SmartVaultService service = new SmartVaultService(vaultRepository, mock(AuditLogRepository.class),
+                mock(VaultLockIntentRepository.class), mock(VaultLedgerEntryRepository.class));
         UUID vaultId = UUID.randomUUID();
         when(vaultRepository.findByIdAndUserId(vaultId, authenticatedUserId)).thenReturn(Optional.empty());
 

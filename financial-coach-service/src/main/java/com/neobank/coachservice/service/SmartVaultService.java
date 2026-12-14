@@ -7,6 +7,8 @@ import com.neobank.coachservice.model.AuditLog;
 import com.neobank.coachservice.model.SmartVault;
 import com.neobank.coachservice.repository.AuditLogRepository;
 import com.neobank.coachservice.repository.SmartVaultRepository;
+import com.neobank.coachservice.repository.VaultLedgerEntryRepository;
+import com.neobank.coachservice.repository.VaultLockIntentRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,10 +22,18 @@ public class SmartVaultService {
 
     private final SmartVaultRepository vaultRepository;
     private final AuditLogRepository auditLogRepository;
+    private final VaultLockIntentRepository intentRepository;
+    private final VaultLedgerEntryRepository ledgerRepository;
 
-    public SmartVaultService(SmartVaultRepository vaultRepository, AuditLogRepository auditLogRepository) {
+    public SmartVaultService(
+            SmartVaultRepository vaultRepository,
+            AuditLogRepository auditLogRepository,
+            VaultLockIntentRepository intentRepository,
+            VaultLedgerEntryRepository ledgerRepository) {
         this.vaultRepository = vaultRepository;
         this.auditLogRepository = auditLogRepository;
+        this.intentRepository = intentRepository;
+        this.ledgerRepository = ledgerRepository;
     }
 
     @Transactional
@@ -88,6 +98,13 @@ public class SmartVaultService {
         if (vault.getCurrentBalance().compareTo(BigDecimal.ZERO) > 0) {
             throw new IllegalStateException("Impossible de supprimer un coffre ayant un solde résiduel.");
         }
+        // Le grand livre est immuable : un coffre qui a connu des mouvements garde son historique
+        if (ledgerRepository.existsByUserIdAndVaultId(userId, vaultId)) {
+            throw new IllegalStateException("Impossible de supprimer un coffre ayant un historique comptable.");
+        }
+        // Intentions de verrouillage jamais abouties (annulées, expirées, code faux) : sans valeur comptable,
+        // elles partent avec le coffre (sinon la clé étrangère fk_vault_lock_intents_vault bloque la suppression)
+        intentRepository.deleteVaultIntentsWithoutLedger(userId, vaultId);
 
         vaultRepository.delete(vault);
 

@@ -21,8 +21,10 @@ public class ProductionConfigurationValidator {
             @Value("${security.jwt.issuer}") String jwtIssuer,
             @Value("${security.jwt.audience}") String jwtAudience,
             @Value("${services.transaction-service.base-url}") String transactionServiceBaseUrl,
-            @Value("${services.sca.base-url}") String scaProviderBaseUrl,
-            @Value("${services.sca.api-token}") String scaProviderApiToken) {
+            @Value("${services.sca.base-url:}") String scaProviderBaseUrl,
+            @Value("${services.sca.api-token:}") String scaProviderApiToken,
+            @Value("${services.sca.totp.enabled:false}") boolean totpEnabled,
+            @Value("${services.sca.totp.encryption-key:}") String totpEncryptionKey) {
         requirePostgresUrl(datasourceUrl);
         rejectLocalHost(datasourceUrl, "spring.datasource.url");
         rejectValue(datasourceUsername, "postgres", "spring.datasource.username");
@@ -33,8 +35,33 @@ public class ProductionConfigurationValidator {
         requireHttps(jwtIssuer, "JWT_ISSUER");
         rejectPlaceholder(jwtAudience, "JWT_AUDIENCE");
         requireHttps(transactionServiceBaseUrl, "SERVICES_TRANSACTION_SERVICE_BASE_URL");
-        requireHttps(scaProviderBaseUrl, "SCA_PROVIDER_BASE_URL");
-        rejectPlaceholder(scaProviderApiToken, "SCA_PROVIDER_API_TOKEN");
+        if (totpEnabled) {
+            // SCA par TOTP dans le Coach : pas de prestataire externe, mais une vraie clé de chiffrement
+            requireAes256Key(totpEncryptionKey, "SCA_TOTP_ENCRYPTION_KEY");
+        } else {
+            requireHttps(scaProviderBaseUrl, "SCA_PROVIDER_BASE_URL");
+            rejectPlaceholder(scaProviderApiToken, "SCA_PROVIDER_API_TOKEN");
+        }
+    }
+
+    private static void requireAes256Key(String value, String propertyName) {
+        rejectPlaceholder(value, propertyName);
+        byte[] raw;
+        try {
+            raw = java.util.Base64.getDecoder().decode(value.trim());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException(propertyName + " must be Base64-encoded.");
+        }
+        if (raw.length != 32) {
+            throw new IllegalStateException(propertyName + " must decode to 32 bytes (AES-256).");
+        }
+        boolean allSame = true;
+        for (byte b : raw) {
+            allSame &= b == raw[0];
+        }
+        if (allSame) {
+            throw new IllegalStateException(propertyName + " looks like a placeholder key.");
+        }
     }
 
     private static void requirePostgresUrl(String value) {

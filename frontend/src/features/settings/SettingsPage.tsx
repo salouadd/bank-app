@@ -7,6 +7,7 @@ import { formatDate } from '../../lib/format'
 import { useTheme } from '../../theme/useTheme'
 import type { ThemePreference } from '../../theme/theme'
 import { getCurrentUser } from '../auth/api'
+import { TwoFactorSection } from './TwoFactorSection'
 
 const themeOptions: { value: ThemePreference; label: string; hint: string }[] = [
   { value: 'light', label: 'Clair', hint: 'Fond clair, idéal en journée' },
@@ -161,6 +162,15 @@ export function SettingsPage() {
             Se déconnecter
           </button>
         </Section>
+
+        {!isAdmin && (
+          <Section
+            description="Un code de votre téléphone, en plus du mot de passe, pour les opérations sensibles."
+            title="Double authentification"
+          >
+            <TwoFactorSection />
+          </Section>
+        )}
 
         {!isAdmin && (
           <Section

@@ -33,3 +33,41 @@ infra/local/logs/
 infra/local/data/
 infra/local/pids.txt
 infra/local/kafka-server.properties
+
+# ---------------------------------------------------------------
+# Gardés en local uniquement (non publiés sur GitHub)
+# ---------------------------------------------------------------
+# Documentation détaillée / soutenance / prompts
+ETAPES.md
+GUIDE-APPLICATION.md
+INTEGRATION.md
+README-COMPLET.md
+README-FRONTEND.md
+README2.md
+TESTS-FONCTIONNELS.md
+README-GITHUB-ACTIONS.md
+PROMPT-APP-MOBILE.md
+frontend/README-SOUTENANCE.md
+mobile/README.md
+api-gateway/README-GATEWAY-INTEGRATION-PROMPT.md
+financial-coach-service/docs/
+identity-service/docs/
+
+# Mode local (sans Docker) et outils de développement local
+infra/local/
+docker-compose.tools.yml
+local.properties
+api-gateway/ci/run-checks-local.ps1
+api-gateway/tools/verifier*.ps1
+
+# Mobile : builds, IDE, APK signés, clés
+mobile/.idea/
+mobile/.kotlin/
+mobile/.gradle/
+mobile/build/
+mobile/app/build/
+mobile/release/
+*.apk
+*.keystore
+keystore.properties
+node_modules/

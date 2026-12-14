@@ -25,6 +25,8 @@ services:
   transaction-service:
     base-url: ${SERVICES_TRANSACTION_SERVICE_BASE_URL}
   sca:
+    # SCA obligatoire en production : TOTP intégré (SCA_TOTP_ENABLED=true + SCA_TOTP_ENCRYPTION_KEY)
+    # ou prestataire externe (SCA_PROVIDER_BASE_URL + SCA_PROVIDER_API_TOKEN) ; vérifié au démarrage.
     enabled: true
-    base-url: ${SCA_PROVIDER_BASE_URL}
-    api-token: ${SCA_PROVIDER_API_TOKEN}
+    base-url: ${SCA_PROVIDER_BASE_URL:}
+    api-token: ${SCA_PROVIDER_API_TOKEN:}

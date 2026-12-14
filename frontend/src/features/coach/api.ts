@@ -130,3 +130,27 @@ export async function analyzeBudget(input: {
   })
   return response.data
 }
+
+/** Double authentification par application d'authentification (TOTP). */
+export type TotpStatus = { available: boolean; enabled: boolean; pending: boolean }
+export type TotpEnrollment = { secret: string; otpauthUri: string }
+
+export async function getTotpStatus(): Promise<TotpStatus> {
+  const response = await apiClient.get<TotpStatus>(`${coachPath}/sca/totp`)
+  return response.data
+}
+
+export async function startTotpEnrollment(): Promise<TotpEnrollment> {
+  const response = await apiClient.post<TotpEnrollment>(`${coachPath}/sca/totp/enroll`)
+  return response.data
+}
+
+export async function confirmTotpEnrollment(code: string): Promise<TotpStatus> {
+  const response = await apiClient.post<TotpStatus>(`${coachPath}/sca/totp/confirm`, { code })
+  return response.data
+}
+
+export async function disableTotp(code: string): Promise<TotpStatus> {
+  const response = await apiClient.post<TotpStatus>(`${coachPath}/sca/totp/disable`, { code })
+  return response.data
+}

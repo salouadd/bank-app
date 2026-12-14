@@ -92,6 +92,18 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.TOO_MANY_REQUESTS, "SCA_ATTEMPTS_EXCEEDED", ex.getMessage());
     }
 
+    @ExceptionHandler(ScaEnrollmentRequiredException.class)
+    public ResponseEntity<ApiError> handleScaEnrollmentRequired(ScaEnrollmentRequiredException ex) {
+        incrementSca("enrollment_required");
+        return error(HttpStatus.CONFLICT, "SCA_ENROLLMENT_REQUIRED", ex.getMessage());
+    }
+
+    @ExceptionHandler(TotpLockedException.class)
+    public ResponseEntity<ApiError> handleTotpLocked(TotpLockedException ex) {
+        incrementSca("locked");
+        return error(HttpStatus.TOO_MANY_REQUESTS, "SCA_LOCKED", ex.getMessage());
+    }
+
     @ExceptionHandler(ScaProviderUnavailableException.class)
     public ResponseEntity<ApiError> handleScaProviderUnavailable(ScaProviderUnavailableException ex) {
         if (metrics != null) {

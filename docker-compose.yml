@@ -178,7 +178,9 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${COACH_DB_PASSWORD}
       SERVICES_TRANSACTION_SERVICE_BASE_URL: http://core-banking-service:8082   # entrées d'argent pour la détection du salaire (étape 8)
       GROQ_API_KEY: ${GROQ_API_KEY:-mock-key-for-dev}
-      SCA_PROVIDER_ENABLED: "false"
+      # Authentification forte par application d'authentification (TOTP), dans le Coach : aucun prestataire externe
+      SCA_TOTP_ENABLED: "true"
+      SCA_TOTP_ENCRYPTION_KEY: ${SCA_TOTP_ENCRYPTION_KEY:?Renseignez SCA_TOTP_ENCRYPTION_KEY dans .env (openssl rand -base64 32)}
     depends_on:
       postgres: { condition: service_healthy }
       core-banking-service: { condition: service_healthy }

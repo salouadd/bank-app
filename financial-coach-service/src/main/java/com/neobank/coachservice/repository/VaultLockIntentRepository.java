@@ -43,6 +43,19 @@ public interface VaultLockIntentRepository extends JpaRepository<VaultLockIntent
             """, nativeQuery = true)
     int deleteIntentsWithoutLedger(@Param("userId") UUID userId);
 
+    /** Intentions d'un coffre qui n'ont jamais abouti (aucune écriture au grand livre) : supprimables avec le coffre. */
+    @Modifying
+    @Query(value = """
+            DELETE FROM vault_lock_intents intent
+            WHERE intent.user_id = :userId
+              AND intent.vault_id = :vaultId
+              AND NOT EXISTS (
+                  SELECT 1 FROM vault_ledger_entries entry
+                  WHERE entry.intent_id = intent.id
+              )
+            """, nativeQuery = true)
+    int deleteVaultIntentsWithoutLedger(@Param("userId") UUID userId, @Param("vaultId") UUID vaultId);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select intent from VaultLockIntent intent where intent.id = :id and intent.userId = :userId")
     Optional<VaultLockIntent> findByIdAndUserIdForUpdate(

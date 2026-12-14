@@ -63,6 +63,12 @@ services:
     enabled: ${SCA_PROVIDER_ENABLED:false}
     base-url: ${SCA_PROVIDER_BASE_URL:}
     api-token: ${SCA_PROVIDER_API_TOKEN:}
+    # Double authentification par application (TOTP), prioritaire sur le prestataire HTTP ci-dessus.
+    # Clé : 32 octets aléatoires en Base64 (openssl rand -base64 32). La changer rend les secrets illisibles.
+    totp:
+      enabled: ${SCA_TOTP_ENABLED:false}
+      encryption-key: ${SCA_TOTP_ENCRYPTION_KEY:}
+      issuer: ${SCA_TOTP_ISSUER:Tadbir}
 
 # Auditing & Monitoring
 management:

@@ -166,6 +166,7 @@ Réponses des créations de virement : `201` avec l'ordre ; `404` compte source 
 | `GET /api/v1/coach/recommendations` | USER | ✅ |
 | `POST`/`GET /api/v1/coach/vaults`, `PATCH`/`DELETE /api/v1/coach/vaults/{vaultId}` | USER | ✅ |
 | `POST /api/v1/coach/vaults/{vaultId}/lock-intent`, `/lock-confirm` | USER | ✅ |
+| `GET /api/v1/coach/sca/totp`, `POST …/enroll`, `…/confirm`, `…/disable` (double authentification TOTP) | USER | ✅ |
 | `GET`/`PUT /api/v1/coach/me/consent`, `GET /api/v1/coach/me/export`, `DELETE /api/v1/coach/me/data` | USER | ✅ |
 
 ### 4.6 Gateway lui-même
@@ -282,7 +283,7 @@ Toutes les réponses d'erreur, **gateway et services**, ont la même forme ✅ (
 | 502 / 503 | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` | service aval en erreur ou indisponible (circuit ouvert, délai dépassé : **3 s** au gateway, sauf l'analyse IA `POST /api/v1/coach/analyze-budget` : **30 s**, `RESILIENCE_AI_TIMEOUT_MS`, et les APK `/api/releases/**` : **10 min**, `RESILIENCE_RELEASE_TIMEOUT_MS`) |
 
 Le **code HTTP** donne la famille, le **`code`** le cas précis : un client teste `code`, jamais `message`.
-Codes propres au Coach, en plus : `SCA_VERIFICATION_FAILED`, `SCA_ATTEMPTS_EXCEEDED`, `DATA_ERASURE_BLOCKED`.
+Codes propres au Coach, en plus : `SCA_VERIFICATION_FAILED`, `SCA_ATTEMPTS_EXCEEDED`, `DATA_ERASURE_BLOCKED`, `SCA_ENROLLMENT_REQUIRED` (409, double authentification non activée), `SCA_LOCKED` (429, 10 codes TOTP faux : blocage 15 min).
 
 « Fonds insuffisants » = **409** partout ✅ (Payments renvoyait 422 avant l'étape 6). Payments reconnaît
 `INSUFFICIENT_FUNDS` au champ `code` de la réponse de Core Banking, plus au texte du message.
@@ -324,7 +325,7 @@ Codes propres au Coach, en plus : `SCA_VERIFICATION_FAILED`, `SCA_ATTEMPTS_EXCEE
 | core-banking-service | `PORT=8082`, `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `BANKING_ADMIN_PASSWORD`, `BANKING_OPERATOR_PASSWORD`, `PAYMENT_SERVICE_PASSWORD`, `SEPA_OUTGOING_ACCOUNT_NUMBER`, + JWT |
 | payment-service | `SERVER_PORT=8083`, `DB_URL`, `DB_USER`, `DB_PASSWORD`, `CORE_BANKING_URL`, `CORE_BANKING_SERVICE_PASSWORD` (= `PAYMENT_SERVICE_PASSWORD` du `.env`), `SEPA_OUTGOING_ACCOUNT_NUMBER`, `SPRING_KAFKA_BOOTSTRAP_SERVERS`, + JWT |
 | notification-service | `DB_URL`, `DB_USER`, `DB_PASSWORD` (obligatoire, plus de valeur par défaut), `KAFKA_BOOTSTRAP`, + JWT |
-| financial-coach-service | `SERVER_PORT=8086`, `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `SERVICES_TRANSACTION_SERVICE_BASE_URL`, `GROQ_API_KEY`, `SCA_PROVIDER_ENABLED`, + JWT |
+| financial-coach-service | `SERVER_PORT=8086`, `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `SERVICES_TRANSACTION_SERVICE_BASE_URL`, `GROQ_API_KEY`, `SCA_TOTP_ENABLED` + `SCA_TOTP_ENCRYPTION_KEY` (ou `SCA_PROVIDER_ENABLED` + prestataire), + JWT |
 | release-service | `SERVER_PORT=8087`, `SPRING_DATASOURCE_URL/USERNAME/PASSWORD`, `RELEASE_STORAGE_ROOT`, `RELEASE_UPLOAD_TMP`, `RELEASE_PACKAGE_NAME`, `RELEASE_TRUSTED_SIGNER_SHA256`, `RELEASE_ALLOW_DEBUGGABLE` (`false`), `RELEASE_MIN_SIGNATURE_SCHEME` (`2`), `RELEASE_MAX_APK_SIZE` (`150MB`), + JWT |
 
 « + JWT » = `JWKS_URI`, `JWT_ISSUER`, `JWT_AUDIENCE` (section 2).

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/errors'
 import { ErrorBanner } from '../../components/ErrorBanner'
 import { formatDate, formatMoney } from '../../lib/format'
@@ -434,12 +435,15 @@ function VaultCard({ vault }: { vault: Vault }) {
   const [scaCode, setScaCode] = useState('')
   const [idempotencyKey, setIdempotencyKey] = useState<string>()
   const [formError, setFormError] = useState<string>()
+  const [lockSuccess, setLockSuccess] = useState<string>()
   const lockIntentMutation = useMutation({
     mutationFn: () => createLockIntent(vault.id, Number(lockAmount.replace(',', '.'))),
     onSuccess: (createdIntent) => {
       setIntent(createdIntent)
       setIdempotencyKey(newUuid())
       setScaCode('')
+      setLockSuccess(undefined)
+      confirmMutation.reset()
     },
   })
   const confirmMutation = useMutation({
@@ -447,12 +451,33 @@ function VaultCard({ vault }: { vault: Vault }) {
       if (!intent || !idempotencyKey) throw new Error('Défi de sécurité indisponible.')
       return confirmVaultLock(vault.id, intent.intentId, scaCode, idempotencyKey)
     },
-    onSuccess: async () => {
+    onSuccess: async (result) => {
       setIntent(null)
       setIdempotencyKey(undefined)
+      setScaCode('')
+      setLockAmount('')
+      setLockSuccess(`${formatMoney(result.transferredAmount, 'MAD')} ajoutés au coffre.`)
       await queryClient.invalidateQueries({ queryKey: ['coach-vaults'] })
     },
+    onError: (error) => {
+      setScaCode('')
+      // Défi expiré ou trop d'essais : cette intention est morte côté serveur, on repart du montant
+      if (
+        error instanceof ApiError &&
+        (error.code === 'SCA_CHALLENGE_EXPIRED' || error.code === 'SCA_ATTEMPTS_EXCEEDED')
+      ) {
+        setIntent(null)
+        setIdempotencyKey(undefined)
+      }
+    },
   })
+
+  function cancelLock() {
+    setIntent(null)
+    setIdempotencyKey(undefined)
+    setScaCode('')
+    confirmMutation.reset()
+  }
   const renameMutation = useMutation({
     mutationFn: (newName: string) => renameVault(vault.id, newName),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['coach-vaults'] }),
@@ -516,12 +541,26 @@ function VaultCard({ vault }: { vault: Vault }) {
       {lockIntentMutation.error && (
         <div className="mt-3">
           <ErrorBanner error={lockIntentMutation.error} />
+          {lockIntentMutation.error instanceof ApiError &&
+            lockIntentMutation.error.code === 'SCA_ENROLLMENT_REQUIRED' && (
+              <Link
+                className="mt-2 inline-block text-xs font-medium text-cyan-200 underline underline-offset-2"
+                to="/settings"
+              >
+                Activer la double authentification →
+              </Link>
+            )}
         </div>
       )}
       {confirmMutation.error && (
         <div className="mt-3">
           <ErrorBanner error={confirmMutation.error} />
         </div>
+      )}
+      {lockSuccess && (
+        <p className="mt-3 text-xs text-emerald-300" role="status">
+          {lockSuccess}
+        </p>
       )}
       {(renameMutation.error || deleteMutation.error) && (
         <div className="mt-3">
@@ -550,7 +589,7 @@ function VaultCard({ vault }: { vault: Vault }) {
             value={lockAmount}
           />
           <button className={buttonClass} disabled={lockIntentMutation.isPending} type="submit">
-            {lockIntentMutation.isPending ? 'Préparation…' : 'Ajouter avec SCA'}
+            {lockIntentMutation.isPending ? 'Préparation…' : 'Ajouter'}
           </button>
         </form>
       ) : (
@@ -562,11 +601,11 @@ function VaultCard({ vault }: { vault: Vault }) {
           }}
         >
           <p className="text-sm text-cyan-100">
-            Défi {intent.scaChallengeMethod} · {formatMoney(intent.amount, 'MAD')} · expire le{' '}
+            Ajout de {formatMoney(intent.amount, 'MAD')} au coffre · à confirmer avant le{' '}
             {formatDate(intent.expiresAt)}
           </p>
           <label className="block text-xs text-slate-300" htmlFor={`sca-code-${vault.id}`}>
-            Code de vérification à 6 chiffres
+            Code à 6 chiffres affiché dans votre application d’authentification
           </label>
           <input
             autoComplete="one-time-code"
@@ -597,7 +636,7 @@ function VaultCard({ vault }: { vault: Vault }) {
                   Réessayer
                 </button>
               )}
-            <button className={secondaryButtonClass} onClick={() => setIntent(null)} type="button">
+            <button className={secondaryButtonClass} onClick={cancelLock} type="button">
               Annuler
             </button>
           </div>

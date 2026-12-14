@@ -27,6 +27,7 @@ public class PrivacyManagementService {
     private final VaultLockIntentRepository intentRepository;
     private final VaultLedgerEntryRepository ledgerRepository;
     private final UserRateLimiter userRateLimiter;
+    private final UserTotpCredentialRepository totpRepository;
 
     public PrivacyManagementService(
             UserConsentRepository consentRepository,
@@ -38,7 +39,8 @@ public class PrivacyManagementService {
             AuditLogRepository auditLogRepository,
             VaultLockIntentRepository intentRepository,
             VaultLedgerEntryRepository ledgerRepository,
-            UserRateLimiter userRateLimiter) {
+            UserRateLimiter userRateLimiter,
+            UserTotpCredentialRepository totpRepository) {
         this.consentRepository = consentRepository;
         this.profileService = profileService;
         this.vaultService = vaultService;
@@ -49,6 +51,7 @@ public class PrivacyManagementService {
         this.intentRepository = intentRepository;
         this.ledgerRepository = ledgerRepository;
         this.userRateLimiter = userRateLimiter;
+        this.totpRepository = totpRepository;
     }
 
     @Transactional(readOnly = true)
@@ -153,6 +156,7 @@ public class PrivacyManagementService {
         recommendationRepository.deleteAllByUserId(userId);
         profileRepository.findByUserId(userId).ifPresent(profileRepository::delete);
         consentRepository.deleteByUserId(userId);
+        totpRepository.deleteByUserId(userId);   // secret de double authentification
 
         ledgerRepository.anonymizeUserData(userId, anonymousUserId);
         intentRepository.anonymizeLedgerIntents(userId, anonymousUserId);
