@@ -18,6 +18,23 @@
     <properties>
         <java.version>21</java.version>
     </properties>
+
+    <!-- CVE-2026-106451 (lz4-java), CVE-2026-108106 / CVE-2026-93451 (snappy-java) : dépendances
+         transitives de kafka-clients, forcées vers les versions corrigées. A retirer quand Spring Boot les embarquera. -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>at.yawk.lz4</groupId>
+                <artifactId>lz4-java</artifactId>
+                <version>1.11.4</version>
+            </dependency>
+            <dependency>
+                <groupId>org.xerial.snappy</groupId>
+                <artifactId>snappy-java</artifactId>
+                <version>1.1.10.9</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
     <dependencies>
         <!-- Web (API REST) -->
         <dependency>

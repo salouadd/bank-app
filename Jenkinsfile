@@ -247,7 +247,7 @@ pipeline {
                 // Secrets et clés JWT jetables pour la pile de test (exclus de Git), puis build des 8 images
                 sh '''
                     sh ci/gen-test-env.sh
-                    docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml -f ci/docker-compose.dast.yml build
+                    docker compose -p "$COMPOSE_PROJECT" -f docker-compose.yml -f ci/docker-compose.dast.yml build --pull
                 '''
             }
         }

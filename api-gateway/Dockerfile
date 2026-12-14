@@ -25,7 +25,8 @@ RUN --mount=type=cache,target=/root/.m2 mvn -Daether.connector.http.retryHandler
 FROM eclipse-temurin:21-jre-alpine AS runtime
 
 # Paquets minimaux : curl pour HEALTHCHECK, et fuseau horaire
-RUN apk add --no-cache curl tzdata \
+RUN apk upgrade --no-cache \
+ && apk add --no-cache curl tzdata \
  && addgroup -S gateway && adduser -S -G gateway gateway
 
 WORKDIR /app

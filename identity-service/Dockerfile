@@ -11,7 +11,8 @@ FROM eclipse-temurin:21-jre-alpine
 WORKDIR /app
 
 # curl : pour le HEALTHCHECK ; utilisateur non root (CONTRAT.md §9)
-RUN apk add --no-cache curl \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache curl \
     && addgroup -S app && adduser -S -G app app \
     && mkdir -p /app/uploads/kyc /tmp/app \
     && chown -R app:app /app/uploads /tmp/app
