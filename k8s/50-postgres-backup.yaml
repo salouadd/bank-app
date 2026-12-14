@@ -1,0 +1,71 @@
+# Sauvegarde quotidienne de toutes les bases (pg_dumpall, compressé), 7 jours gardés sur un volume dédié.
+# Le volume EBS protège contre la perte du serveur, pas contre une erreur (suppression, corruption) : d'où ces copies,
+# à rapatrier aussi sur le poste avec infra/backup/fetch-latest-backup.sh.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-backups
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+spec:
+  schedule: "0 2 * * *"          # chaque nuit à 02:00 UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels: {app: postgres-backup}
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70            # utilisateur "postgres" de l'image alpine
+            runAsGroup: 70
+            fsGroup: 70
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: pg-dump
+              image: postgres:16-alpine
+              env:
+                - {name: PGHOST, value: postgres}
+                - {name: PGUSER, value: postgres}
+                - {name: PGPASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: POSTGRES_PASSWORD}}}
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  set -o pipefail                        # un échec de pg_dumpall fait échouer le job (pas un faux "OK")
+                  f=/backups/neobank-$(date -u +%Y%m%d-%H%M%S).sql.gz
+                  trap 'rm -f "$f.tmp"' EXIT
+                  pg_dumpall --clean --if-exists | gzip -9 > "$f.tmp"
+                  gzip -t "$f.tmp"                       # archive lisible
+                  gzip -dc "$f.tmp" | tail -5 | grep -q "PostgreSQL database cluster dump complete"   # dump complet
+                  mv "$f.tmp" "$f"
+                  find /backups -name 'neobank-*.sql.gz' -mtime +7 -delete
+                  echo "Sauvegarde OK : $f ($(du -h "$f" | cut -f1))"; ls -1 /backups
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {memory: 256Mi}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              volumeMounts:
+                - {name: backups, mountPath: /backups}
+          volumes:
+            - name: backups
+              persistentVolumeClaim: {claimName: postgres-backups}

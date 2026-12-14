@@ -1,0 +1,587 @@
+# Journal du projet NeoBank : ce qui a été fait, et pourquoi
+
+- **Période** : 14 décembre 2026
+- **Branche de travail** : `fix/admin-security-ci`. La pull request n°2 a été fusionnée dans `main` ; les commits suivants sont encore sur la branche.
+- **Région AWS** : eu-west-1 (Irlande)
+
+Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fait, **pourquoi**, et comment le résultat a été vérifié. Le détail des vulnérabilités est dans [`securite/RAPPORT-VULNERABILITES.md`](securite/RAPPORT-VULNERABILITES.md).
+
+> Aucun secret ne figure dans ce document : mots de passe, tokens, clés API et clés privées sont volontairement absents.
+
+---
+
+## Sommaire
+
+1. [L'application](#1-lapplication)
+2. [Audit de départ (lecture seule)](#2-audit-de-départ-lecture-seule)
+3. [Test de chaque service en local](#3-test-de-chaque-service-en-local)
+4. [Correction de la faille ADMIN dans payment-service](#4-correction-de-la-faille-admin-dans-payment-service)
+5. [Clé Groq (coach financier)](#5-clé-groq-coach-financier)
+6. [Création automatique du premier administrateur](#6-création-automatique-du-premier-administrateur)
+7. [Pipeline Jenkins DevSecOps local](#7-pipeline-jenkins-devsecops-local)
+8. [Les builds Jenkins, leurs problèmes et leurs corrections](#8-les-builds-jenkins-leurs-problèmes-et-leurs-corrections)
+9. [Correction des vulnérabilités](#9-correction-des-vulnérabilités)
+10. [Stage 1 : serveur EC2 (Terraform)](#10-stage-1--serveur-ec2-terraform)
+11. [Stage 2 : volume de données et dépôt ECR (Terraform)](#11-stage-2--volume-de-données-et-dépôt-ecr-terraform)
+12. [Installation de K3s](#12-installation-de-k3s)
+13. [État actuel de l'infrastructure AWS](#13-état-actuel-de-linfrastructure-aws)
+14. [Exploitation au quotidien](#14-exploitation-au-quotidien)
+15. [Coûts](#15-coûts)
+16. [Écarts avec le plan de déploiement](#16-écarts-avec-le-plan-de-déploiement)
+17. [Historique des commits](#17-historique-des-commits)
+18. [Reste à faire](#18-reste-à-faire)
+19. [Déploiement de NeoBank sur K3s](#19-déploiement-de-neobank-sur-k3s)
+20. [Sauvegardes PostgreSQL](#20-sauvegardes-postgresql)
+
+---
+
+## 1. L'application
+
+NeoBank est un monorepo de microservices Spring Boot 4.1.2 (Java 21) avec un frontend React.
+
+| Service | Port | Rôle |
+|---|---|---|
+| api-gateway | 8080 | Point d'entrée unique (Spring Cloud Gateway). Vérifie les JWT, applique les rôles, limite le débit (Redis), gère CORS. |
+| identity-service | 8081 | Inscription, connexion, JWT RS256 (JWKS), profils, KYC, double authentification TOTP |
+| core-banking-service | 8082 | Comptes, soldes, dépôts et retraits (ADMIN) |
+| payment-service | 8083 | Virements internes, SEPA et instantanés, avec idempotence |
+| notification-service | 8084 | Notifications reçues par Kafka |
+| financial-coach-service | 8086 | Analyse de budget par IA (Spring AI et Groq) |
+| release-service | 8087 | Distribution de l'APK de l'application mobile |
+| frontend | 8080 (nginx) | Application React/Vite servie par nginx, qui relaie `/api` vers le gateway |
+
+Infrastructure : PostgreSQL 16, Kafka 3.8 (mode KRaft, sans ZooKeeper), Redis.
+Sécurité : jetons JWT signés en RS256, rôles `ROLE_USER` et `ROLE_ADMIN`.
+
+---
+
+## 2. Audit de départ (lecture seule)
+
+**Pourquoi** : avant de toucher à quoi que ce soit, il fallait comparer le plan (`plan_dep.pdf`) avec le code et avec ce qui existait vraiment sur AWS. Consigne : **aucune** création, modification ou suppression, ni sur AWS ni dans les fichiers.
+
+### 2.1 Ce qui existait sur AWS
+
+| Élément | État |
+|---|---|
+| VPC `deployment-vpc` (10.50.0.0/16) | ✅ Présent, avec 2 sous-réseaux publics (eu-west-1a et 1b), une passerelle Internet et une table de routage |
+| Security groups `neobank-alb` et `neobank-workloads` | ✅ Présents |
+| 8 dépôts ECR `neobank/*` | ✅ IMMUTABLE, scan à l'envoi, chiffrés AES256, politique de nettoyage. **Tous vides.** |
+| Stage 1 (serveur de l'application) | ❌ Non appliqué : ni security group, ni paire de clés, ni rôle IAM, ni EC2 |
+| Jenkins | 4 instances t4g.micro (arm64), toutes arrêtées, plus une Elastic IP attachée au contrôleur |
+
+### 2.2 Écarts entre le plan et le dépôt
+
+- Le plan cite un `config-server`, mais aucun code n'existe pour lui (son dépôt ECR existe quand même).
+- `release-service` n'avait **pas** de dépôt ECR.
+- Le plan parle de React Native pour le mobile ; l'application mobile est en réalité en Kotlin.
+- Le plan indique PostgreSQL 17 ; `docker-compose.yml` utilise la 16.
+- Les volumes des fichiers KYC et des APK n'étaient pas prévus dans la persistance.
+- Le code Terraform de la fondation (VPC, ECR) **n'est pas dans le dépôt**.
+
+### 2.3 Secrets écrits en dur dans le code
+
+Aucun vrai secret trouvé. Il y avait seulement des valeurs par défaut faibles ou d'exemple :
+- `${POSTGRES_PASSWORD:-password}` dans le compose du coach financier ;
+- une clé Groq factice (`mock-key`) par défaut ;
+- `ci-only-password` et `sonar-local-only` ;
+- l'exemple `admin:s3cr3t` dans un README.
+
+---
+
+## 3. Test de chaque service en local
+
+**Pourquoi** : vérifier que l'application fonctionne **avant** de la déployer, service par service, pour isoler les problèmes.
+
+**Comment** :
+- démarrage de chaque service seul avec `docker compose` ;
+- un fichier `.env` aux secrets aléatoires et des clés JWT générées, gardés hors du dépôt ;
+- des limites mémoire proches de celles visées pour K3s : 640 Mo par JVM, avec `-XX:MaxRAMPercentage=60` et `UseSerialGC`.
+
+| Service | Démarrage | Mémoire mesurée | Tests fonctionnels |
+|---|---|---|---|
+| identity | 4,7 s | ~247 Mo | Inscription, connexion, JWKS, TOTP |
+| core-banking | 5,2 s | ~263 Mo | Comptes, dépôt, contrôle d'accès (404/403/401) |
+| payment | 4,6 s | ~279 Mo | Virements, idempotence, 409, 422, SEPA réglé |
+| notification | — | ~288 Mo | Notifications reçues par Kafka |
+| financial-coach | 6,4 s | ~386 Mo | Endpoints du coach |
+| release | 4,5 s | ~342 Mo | `check-update`, protection ADMIN, rejet d'un faux APK (422) |
+| api-gateway | 3,4 s | ~243 Mo | Routage, 401/403, CORS, 429 après 10 connexions |
+| frontend | — | ~9 Mo | En-têtes de sécurité, relais `/api` |
+| PostgreSQL / Kafka | — | 83 Mo / 301 Mo | — |
+
+**Total : environ 2,6 Go.** Ce chiffre a servi à dimensionner le serveur de 8 Go.
+
+**Résultat** : tout fonctionne. Les tests ont révélé une faille (section 4) et un manque pratique (section 6).
+
+---
+
+## 4. Correction de la faille ADMIN dans payment-service
+
+**Problème** : un administrateur pouvait faire un virement **depuis le compte de n'importe quel client**. Le contrôle de propriété du compte était contourné pour le rôle ADMIN.
+
+**Pourquoi c'était là** : les nouveaux comptes démarrent à 0 DH, et l'administrateur doit pouvoir créditer un compte (par exemple 100 DH) pour que le client puisse envoyer et recevoir de l'argent. Le droit ADMIN avait été élargi aux virements pour ça.
+
+**Correction** :
+- Le crédit d'un compte reste un droit ADMIN, mais il passe par le **dépôt** de core-banking-service (`/api/accounts/{id}/deposit`), qui est fait pour ça.
+- Dans `payment-service/.../transfer/TransferService.java` (méthode `account()`), **un virement n'est possible que depuis un compte dont l'appelant est le propriétaire**, quel que soit son rôle. Sinon, le service répond 404, pour ne pas révéler que le compte existe.
+- La règle couvre les virements internes, SEPA et instantanés.
+
+**Vérification** :
+- 3 nouveaux tests dans `TransferFlowTest` (un par type de virement) : un admin qui débite le compte d'un client reçoit 404, et aucun ordre ni mouvement n'est créé. Ces tests **échouent sans la correction** : vérifié sur une copie du code.
+- Les 42 tests du service passent.
+- En conditions réelles : un admin qui tente de débiter le compte de Bob reçoit 404 et le solde ne bouge pas. Le dépôt ADMIN fonctionne (100 → 200). Les virements entre clients fonctionnent.
+
+---
+
+## 5. Clé Groq (coach financier)
+
+**Pourquoi** : le coach financier appelle l'API Groq pour analyser le budget. Sans clé valide, il utilise une clé factice et ne fonctionne pas.
+
+**Ce qui a été fait** :
+- la clé a été testée : `analyze-budget` répond 200 en 2,3 s, après le consentement de l'utilisateur (`PUT consent`) ;
+- elle n'est **pas** dans le dépôt : elle vient de la variable d'environnement `GROQ_API_KEY` ;
+- sur Kubernetes, elle ira dans le Secret `neobank-secrets`.
+
+⚠️ La clé a été échangée dans la conversation : **il faut la régénérer** sur la console Groq.
+
+---
+
+## 6. Création automatique du premier administrateur
+
+**Problème** : à chaque nouvelle base de données, il fallait créer l'administrateur **à la main, en SQL**.
+
+**Correction** (`identity-service/.../config/AdminBootstrapRunner.java`) :
+- Au démarrage, si les variables `INITIAL_ADMIN_EMAIL` et `INITIAL_ADMIN_PASSWORD` sont définies et qu'**aucun admin n'existe encore** :
+  - l'utilisateur est promu ADMIN s'il existe déjà (son mot de passe ne change pas) ;
+  - sinon, il est créé avec un mot de passe haché en BCrypt, le rôle `ROLE_ADMIN`, le statut ACTIVE, et un profil.
+- Dès qu'un admin existe, le runner ne fait plus rien. Il n'écrase donc jamais un admin existant.
+- Validations : les deux variables doivent être définies ensemble, l'email doit être valide, et le mot de passe doit faire au moins 12 caractères et au plus 72 octets (la limite de BCrypt). En cas d'erreur, **le service refuse de démarrer** : une erreur de configuration est visible tout de suite.
+- Variables optionnelles : `INITIAL_ADMIN_FIRST_NAME` et `INITIAL_ADMIN_LAST_NAME`.
+- Variables transmises par `docker-compose.yml` et documentées dans `.env.example`, `README.md` et `CONTRAT.md`.
+
+**Vérification** :
+- 8 tests unitaires : création, promotion, admin déjà présent, variables absentes, email sans mot de passe, mot de passe trop court, mot de passe trop long, email invalide ;
+- 66 tests d'identity-service au vert ;
+- en conditions réelles sur une base vide : admin créé et connexion avec le rôle ADMIN. Au redémarrage avec un autre email, rien n'est fait. Avec un mot de passe court, le démarrage est refusé.
+
+---
+
+## 7. Pipeline Jenkins DevSecOps local
+
+**Pourquoi** : avant de déployer, vérifier la sécurité du code et des images avec des outils automatiques, dans un vrai pipeline Jenkins. Les choix ont été faits ensemble :
+- **Trivy** pour l'analyse des dépendances, au lieu d'OWASP Dependency-Check ;
+- **rapport seulement** : les scans signalent, ils ne bloquent pas le build ;
+- un **Jenkins local** dans Docker, plutôt que les instances AWS arrêtées.
+
+### 7.1 Fichiers créés
+
+| Fichier | Rôle |
+|---|---|
+| `ci/jenkins/Dockerfile` | Image Jenkins (JDK 21) avec Maven, le client Docker et Compose, Trivy et Gitleaks |
+| `ci/jenkins/init.groovy.d/01-security.groovy` | Compte `admin` créé au démarrage (mot de passe passé en variable) ; aucun accès anonyme |
+| `ci/jenkins/init.groovy.d/02-node-and-job.groovy` | Configure le nœud `local-ci` et crée le job `neobank` (paramètres `BRANCH`, `RUN_TESTS`, `RUN_DAST`) |
+| `ci/docker-compose.ci.yml` | Lance Jenkins sur `127.0.0.1:8088` seulement (pas accessible depuis le réseau) |
+| `ci/docker-compose.dast.yml` | Pile de test pour ZAP, sans aucun port publié |
+| `ci/gen-test-env.sh` | Génère des secrets jetables et des clés JWT pour la pile de test |
+| `ci/zap-rules.tsv` | Avertissements ZAP volontairement ignorés, avec la raison de chacun |
+| `Jenkinsfile` | Le pipeline complet |
+
+### 7.2 Étapes du pipeline
+
+1. Checkout de la branche, puis vérification des outils.
+2. **Gitleaks** : recherche de secrets dans tout l'historique Git.
+3. Compilation des 7 services.
+4. **Tests** unitaires et d'intégration (Testcontainers).
+5. **Frontend** : lint, tests, `npm audit` et build.
+6. Packaging des JAR.
+7. **SAST** : Semgrep sur le code Java et TypeScript.
+8. **SCA des dépendances** : Trivy sur les JAR construits et `package-lock.json`.
+9. Construction des 8 images Docker (avec `--pull`).
+10. **SCA des images** : Trivy sur chaque image.
+11. **DAST** : OWASP ZAP baseline sur la pile complète démarrée.
+12. Archivage des rapports, puis nettoyage : la pile de test est arrêtée, et les secrets et clés sont supprimés.
+
+---
+
+## 8. Les builds Jenkins, leurs problèmes et leurs corrections
+
+| Build | Résultat | Problème | Correction |
+|---|---|---|---|
+| n°1 | ❌ | `RateLimitIntegrationTests.healthNEstJamaisLimite` attendait 200 mais recevait **401**. Le test appelait `/actuator/health`, réservé aux ADMIN. Le bug était déjà dans le code d'origine. Comme le test échouait, **aucun scan ne s'est exécuté**. | Le test appelle maintenant la sonde publique `/healthz`. `/healthz` est exemptée de la limite de débit dans `RateLimitFilter` et `UserRateLimitFilter`, pour que les sondes Kubernetes ne soient jamais bloquées. Un `catchError` sur les tests laisse les scans s'exécuter même si un test échoue. |
+| n°2 | ❌ | Trivy s'arrêtait en erreur : Maven Central répondait **« 429 Too Many Requests »** quand Trivy lisait les `pom.xml`. | Trivy analyse **hors ligne les JAR construits** (`rootfs --offline-scan`). C'est plus juste : on voit les dépendances réellement embarquées, transitives comprises. |
+| n°3 | ✅ | Premier build complet : **5 CRITICAL et 84 HIGH** relevés. | Section 9 |
+| n°4 | ✅ | Après correction : 0 CRITICAL et 0 HIGH. ZAP signale 2 nouveaux avertissements faibles. | Section 9 |
+| n°5 | ✅ | Plus qu'un avertissement ZAP (CSP), gardé volontairement | — |
+
+---
+
+## 9. Correction des vulnérabilités
+
+Le détail complet est dans [`securite/RAPPORT-VULNERABILITES.md`](securite/RAPPORT-VULNERABILITES.md). En résumé :
+
+| Problème | Pourquoi | Correction |
+|---|---|---|
+| **5 CRITICAL dans nginx 1.30.6** (HTTP/2, HTTP/3, mail) et brotli, image frontend | L'image officielle `nginx-unprivileged` restait en 1.30.6, même dans sa version la plus récente, avec un nginx figé | L'image frontend utilise **Alpine 3.24 avec son nginx 1.30.9**, toujours sans les droits root (utilisateur `nginx`) |
+| HIGH dans openssl, busybox, sqlite, curl, libxml2… (images Alpine) | Paquets de l'image de base pas à jour | `apk upgrade` au build |
+| HIGH dans glibc (images Ubuntu) | Même cause | `apt-get upgrade -y` au build |
+| HIGH dans `lz4-java` 1.11.2 et `snappy-java` 1.1.10.7 | Dépendances transitives du client Kafka | Versions **1.11.4** et **1.1.10.9** forcées dans les `pom.xml` d'identity, payment et notification |
+| Images de base anciennes | Le cache Docker réutilisait de vieilles couches | `docker compose build --pull` |
+| ZAP : en-têtes COOP/COEP/CORP absents | Pas d'isolation entre origines | En-têtes ajoutés dans `frontend/nginx.conf` |
+| ZAP : IP privée dans le JavaScript | Texte d'exemple `192.168.1.20` | Remplacé par `192.168.x.x` |
+| ZAP : `robots.txt` absent | La SPA renvoyait `index.html` | Un vrai `frontend/public/robots.txt` |
+
+**Résultat** :
+- dépendances : 0 vulnérabilité ;
+- les 8 images : 0 CRITICAL et 0 HIGH ;
+- ZAP : 0 échec.
+
+Les MEDIUM restants viennent des images Ubuntu, pour lesquelles Ubuntu n'a pas encore publié de correctif.
+
+---
+
+## 10. Stage 1 : serveur EC2 (Terraform)
+
+**Pourquoi** : créer le serveur unique qui fera tourner K3s et toute l'application (section 12.2 du plan).
+
+**Code** : `infra/terraform/stage1/`, avec un état Terraform local exclu de Git.
+
+### 10.1 Décisions prises
+
+| Décision | Pourquoi |
+|---|---|
+| **Identifiants root d'AWS** | Choix de l'utilisateur. Le risque a été signalé : il est recommandé de passer plus tard à un utilisateur IAM dédié. |
+| **Accès administrateur par AWS SSM Session Manager, sans port 22 ouvert** | L'IP publique de l'utilisateur change (41.92.100.47, puis 41.92.100.214 quelques minutes plus tard). Une règle SSH limitée à une IP aurait coupé l'accès à chaque changement. Avec SSM, on passe par l'API AWS : **aucun port d'administration n'est exposé** et l'IP n'a plus d'importance. La clé SSH reste utilisable à travers SSM. |
+| **Pas d'Elastic IP pour le moment** | Une Elastic IP est facturée **même quand le serveur est arrêté** (environ 3,65 $ par mois). Sans elle, l'IP publique n'est payée que quand le serveur tourne. Contrepartie : l'IP change à chaque redémarrage. |
+| **Utilisation du VPC existant, sans le modifier** | La fondation a été créée ailleurs ; Terraform la lit seulement (`data sources`). |
+
+### 10.2 Ressources créées (9)
+
+| # | Ressource | Détail |
+|---|---|---|
+| 1 | Security group `neobank-app-host` | Dans `deployment-vpc` |
+| 2 | Règle d'entrée HTTP | Port 80 depuis `0.0.0.0/0`. **C'est la seule entrée ouverte.** |
+| 3 | Règle de sortie | Tout le trafic (paquets, ECR, Groq) |
+| 4 | Paire de clés `neobank-app-host` | Clé ed25519 ; la clé privée reste sur le poste (`~/.ssh/neobank-app-host`) |
+| 5 | Rôle IAM `neobank-app-host` | Pour l'instance |
+| 6 | Politique `neobank-ecr-pull-only` | Téléchargement des images ECR uniquement, aucun envoi |
+| 7 | Attachement de `AmazonSSMManagedInstanceCore` | Pour l'agent SSM |
+| 8 | Profil d'instance | Attache le rôle à l'EC2 |
+| 9 | EC2 `i-0c8cdfd659693b01a` | m7i-flex.large (2 vCPU, 8 Gio, éligible free tier), Ubuntu 24.04, eu-west-1a. Disque de 30 Go gp3 **chiffré**. Seul IMDSv2 est accepté, avec 1 saut, pour que les pods ne puissent pas lire les identifiants du rôle. |
+
+**Script de premier démarrage** (`user-data.sh.tftpl`) : 4 Go de swap (swappiness à 10), mises à jour système, Docker, AWS CLI, `jq`, `curl`, et l'outil d'authentification ECR.
+
+**Vérifications faites** :
+- instance `running` avec le profil IAM ;
+- SSM en ligne, et SSH à travers SSM fonctionnel ;
+- port 22 fermé depuis Internet ;
+- requête sans jeton IMDS refusée (401) ;
+- obtention d'un jeton ECR possible, mais toute autre action ECR refusée (`AccessDenied`) ;
+- swap actif, Docker actif ;
+- fondation et instances Jenkins inchangées ;
+- un nouveau `terraform plan` ne montre aucun écart.
+
+---
+
+## 11. Stage 2 : volume de données et dépôt ECR (Terraform)
+
+**Pourquoi** : les données (PostgreSQL, Kafka, fichiers KYC, APK) doivent **survivre** à un redémarrage ou à la recréation du serveur. Et il manquait un dépôt ECR pour `release-service`.
+
+**Code** : `infra/terraform/stage2/`, avec un état local.
+
+| # | Ressource | Détail |
+|---|---|---|
+| 1 | Volume EBS `neobank-data` (`vol-0e7711a9c7d2404cc`) | 20 Go gp3 **chiffré**, en eu-west-1a. **`prevent_destroy`** : Terraform refuse de le supprimer. |
+| 2 | Attachement du volume | À l'EC2, en `/dev/sdf` (vu comme `/dev/nvme1n1` sur le serveur) |
+| 3 | Dépôt ECR `neobank/release-service` | Mêmes réglages que les 8 autres : IMMUTABLE, scan à l'envoi, AES256 |
+| 4 | Politique de nettoyage | Images sans étiquette supprimées après 7 jours, 10 versions gardées au maximum |
+
+**Préparation du volume sur le serveur (via SSM)** :
+- formatage en ext4 **seulement si le disque est vide**, pour ne jamais effacer de données ;
+- montage sur **`/mnt/neobank-data`** ;
+- ligne dans `/etc/fstab` avec l'UUID et l'option `nofail`.
+
+**Vérifications faites** : volume `in-use`, chiffré, monté et accessible en écriture ; aucun écart dans Terraform. L'Elastic IP prévue par le plan au Stage 2 a été **reportée** (section 10.1).
+
+---
+
+## 12. Installation de K3s
+
+**Pourquoi** : K3s est une distribution Kubernetes légère, adaptée à un seul serveur de 8 Go, sans le coût du plan de contrôle d'EKS (section 6.2 du plan).
+
+**Script** : `infra/k3s/install-k3s.sh`. Il peut être relancé sans risque et a été exécuté via SSM.
+
+| Réglage | Pourquoi |
+|---|---|
+| K3s **v1.37.3+k3s1**, version figée | Installation reproductible |
+| **Traefik** comme Ingress, au lieu d'ingress-nginx | **ingress-nginx a été arrêté par Kubernetes en mars 2026** : plus aucun correctif de sécurité. Traefik est intégré à K3s, maintenu, et consomme moins de mémoire. |
+| Stockage `local-path` sur `/mnt/neobank-data/k3s-storage` | Les volumes persistants sont sur le volume EBS, pas sur le disque système |
+| `ecr-credential-provider` v1.37.1 (somme SHA-256 vérifiée) | kubelet télécharge les images ECR avec **le rôle IAM de l'instance**. Aucun mot de passe stocké, aucun jeton à renouveler toutes les 12 heures. |
+| Mémoire réservée : 512 Mio pour le système, 768 Mio pour Kubernetes, éviction sous 300 Mio | Garder le serveur stable si les applications consomment trop |
+| `secrets-encryption: true` | Secrets Kubernetes **chiffrés au repos** |
+| `write-kubeconfig-mode: 0600` | Fichier d'accès au cluster lisible seulement par root |
+
+**Vérifications faites** :
+- nœud `Ready` ; CoreDNS, Traefik, local-path et metrics-server en `Running` ;
+- mémoire allouable aux applications : **6,05 Gio**, CPU 1,5 ;
+- chiffrement des Secrets activé ;
+- Traefik répond sur le port 80 depuis Internet (404, normal tant que rien n'est déployé) ;
+- ports 22, 443, 6443 (API Kubernetes) et 10250 (kubelet) **fermés** depuis Internet ;
+- mémoire utilisée à vide : 1,4 Gio.
+
+---
+
+## 13. État actuel de l'infrastructure AWS
+
+| Élément | Valeur |
+|---|---|
+| Instance | `i-0c8cdfd659693b01a`, m7i-flex.large, eu-west-1a |
+| IP publique | Change à chaque redémarrage (54.229.186.192 au 14/12/2026) |
+| Security group | `sg-0cc89f9b728db0785` : seul le port 80 est ouvert en entrée |
+| Disques | 30 Go système, et 20 Go de données (`vol-0e7711a9c7d2404cc`) sur `/mnt/neobank-data` |
+| Kubernetes | K3s v1.37.3 avec Traefik |
+| Dépôts ECR | 9 (`neobank/*`), **encore vides** |
+| Jenkins AWS | 4 instances arrêtées, inchangées |
+
+---
+
+## 14. Exploitation au quotidien
+
+Une fois pour toutes, dans `~/.zshrc` :
+```bash
+export AWS_PROFILE=devsecops
+export AWS_REGION=eu-west-1
+export PATH=$HOME/.local/bin:$PATH   # terraform et session-manager-plugin
+```
+
+Se connecter au serveur :
+```bash
+aws ssm start-session --target i-0c8cdfd659693b01a
+sudo -iu ubuntu                       # une fois connecté
+sudo k3s kubectl get pods -A          # état du cluster
+```
+
+En SSH, à travers SSM :
+```bash
+ssh -i ~/.ssh/neobank-app-host \
+  -o ProxyCommand='aws ssm start-session --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p' \
+  ubuntu@i-0c8cdfd659693b01a
+```
+
+Arrêter et redémarrer le serveur pour économiser les crédits :
+```bash
+aws ec2 stop-instances  --instance-ids i-0c8cdfd659693b01a
+aws ec2 start-instances --instance-ids i-0c8cdfd659693b01a
+aws ec2 describe-instances --instance-ids i-0c8cdfd659693b01a \
+  --query 'Reservations[0].Instances[0].PublicIpAddress' --output text   # nouvelle IP
+```
+
+Terraform :
+```bash
+cd infra/terraform/stage1   # ou stage2
+terraform plan              # doit afficher "No changes"
+```
+⚠️ Les fichiers `terraform.tfstate` n'existent **que sur le poste**. Il ne faut pas les supprimer : sans eux, Terraform ne peut plus gérer les ressources.
+
+Jenkins local : http://localhost:8088 (job `neobank`).
+
+---
+
+## 15. Coûts
+
+Ces coûts sont prélevés sur les crédits AWS (environ 133 $ au départ).
+
+| Élément | Serveur en marche | Serveur arrêté |
+|---|---|---|
+| EC2 m7i-flex.large | Facturé à l'heure (éligible free tier) | 0 |
+| IPv4 publique | ~0,005 $/h | 0 (pas d'Elastic IP) |
+| Disque de 30 Go et volume de 20 Go | ~4 $/mois | ~4 $/mois |
+| ECR | Quelques centimes par Go stocké | Pareil |
+
+**Conseil** : arrêter le serveur quand on ne travaille pas dessus.
+
+---
+
+## 16. Écarts avec le plan de déploiement
+
+| Plan | Réalisé | Raison |
+|---|---|---|
+| SSH limité à 196.77.19.52/32 | **SSM**, aucun port 22 | IP de l'opérateur variable ; aucun port d'administration exposé |
+| Elastic IP au Stage 2 | **Reportée** | Pas de frais quand le serveur est arrêté |
+| Ingress nginx | **Traefik** | ingress-nginx arrêté en mars 2026 |
+| 8 dépôts ECR | 9 (ajout de `release-service`) | Service absent du plan |
+| `config-server` | Pas de code ; dépôt ECR inutilisé | — |
+| Utilisateur IAM dédié (recommandé) | Identifiants root | Choix de l'utilisateur |
+
+---
+
+## 17. Historique des commits
+
+| Commit | Contenu |
+|---|---|
+| `54721dc` | Faille ADMIN des virements, création du premier admin, scans de sécurité dans le pipeline |
+| `e7ce210` | `/healthz` jamais limitée ; scans exécutés même si un test échoue |
+| `77e799c` | SCA Trivy sur les JAR, sans appel à Maven Central |
+| `c29a364` | Correction des CVE (nginx Alpine, mises à jour système, lz4 et snappy, `--pull`) |
+| `755ab03` | Avertissements ZAP (en-têtes, IP d'exemple, `robots.txt`, règles ZAP) |
+| `a335d3d` | Rapport des vulnérabilités |
+| `e72c6c9` | Terraform du Stage 1 |
+| `7151c46` | Terraform du Stage 2 |
+
+Le fichier `plan_dep.pdf` n'est **volontairement jamais commité** : il est exclu dans `.git/info/exclude`.
+
+---
+
+## 18. Reste à faire
+
+### Déploiement
+1. ~~Envoyer les 8 images vers ECR~~ : fait (section 19).
+2. ~~Écrire les manifests Kubernetes~~ : fait (section 19).
+3. ~~Déployer et tester~~ : fait (section 19).
+3 bis. Remplacer la clé Groq factice par la vraie avec `k8s/set-groq-key.sh` (section 19.5).
+4. Ajouter au pipeline Jenkins l'envoi vers ECR et le déploiement sur K3s (CD).
+5. Plus tard : Elastic IP ou DNS gratuit, et HTTPS.
+6. ~~Sauvegardes régulières avec `pg_dump`~~ : fait (section 20).
+
+### Sécurité
+- **Supprimer les deux tokens GitHub et régénérer la clé Groq**, échangés dans la conversation.
+- Retirer `'unsafe-inline'` de la CSP après un test de l'interface dans un navigateur.
+- Passer les 5 images Ubuntu sur Alpine pour éliminer les MEDIUM restants.
+- Mettre à jour Semgrep ; ajouter `.gitleaks.toml` ; remplacer l'exemple `s3cr3t` dans le README.
+- Passer les clés JWT à 3072 bits.
+- Créer un utilisateur IAM dédié au lieu des identifiants root.
+
+---
+
+## 19. Déploiement de NeoBank sur K3s
+
+### 19.1 Envoi des images vers ECR
+
+- **Quoi** : les 8 images ont été construites en x86_64 avec `--pull`, étiquetées avec le SHA du commit **`7151c46`**, puis envoyées dans les dépôts `neobank/*`. Le frontend va dans `neobank/web-frontend`.
+- **Pourquoi** : le serveur télécharge les images depuis ECR. Les dépôts sont IMMUTABLE : une étiquette désigne toujours exactement la même image, ce qui rend les déploiements traçables.
+- **Remarque** : Docker envoie un *index* multi-plateforme (image et attestations). Le scan de base d'ECR n'analyse pas ces index, mais ces images avaient déjà été analysées par Trivy dans Jenkins (0 CRITICAL, 0 HIGH).
+
+### 19.2 Manifests (`k8s/`)
+
+| Fichier | Contenu |
+|---|---|
+| `00-namespace.yaml` | Namespace `neobank`, niveau de sécurité des pods « baseline » imposé et « restricted » signalé en avertissement |
+| `10-postgres.yaml` | PostgreSQL 16, volume de 5 Go, script d'initialisation qui crée une base et un utilisateur par service |
+| `11-redis.yaml` | Redis pour la limite de débit, sans persistance |
+| `12-kafka.yaml` | Kafka 3.8 en mode KRaft, volume de 5 Go, tas Java de 384 Mo |
+| `20` à `26-*.yaml` | Les 7 services Java : variables identiques à `docker-compose.yml`, mots de passe lus dans les Secrets |
+| `30-frontend.yaml` | nginx, et l'Ingress Traefik : **seule entrée publique** |
+| `40-network-policies.yaml` | Pare-feu interne : tout est refusé par défaut, puis chaque flux nécessaire est autorisé |
+| `cluster/traefik-config.yaml` | `externalTrafficPolicy: Local`, pour garder l'IP réelle du visiteur |
+| `kustomization.yaml` | Liste des fichiers et des images. `ECR_REGISTRY` et `IMAGE_TAG` sont remplacés au déploiement : aucun numéro de compte AWS dans Git. |
+| `create-secrets.sh` | Génère les Secrets **sur le serveur** (section 19.3) |
+| `set-groq-key.sh` | Remplace la clé Groq sans l'afficher |
+| `deploy.sh` | Déploie depuis le poste, via SSM |
+
+**Durcissement**, repris de `docker-compose.yml` :
+- utilisateur non root, avec l'UID réel de chaque image ;
+- système de fichiers en lecture seule, avec `/tmp` en emptyDir de 64 Mo ;
+- toutes les capacités Linux retirées, aucune élévation de privilèges, profil seccomp `RuntimeDefault` ;
+- pas de jeton de compte de service monté dans les pods.
+
+**Mémoire** : les mêmes réglages que les tests locaux.
+- Services Java : 384 Mio demandés, 640 Mio au maximum. Options : `MaxRAMPercentage=60`, `SerialGC`, `ExitOnOutOfMemoryError`.
+- Somme des limites : environ 5,8 Gio, pour 6,05 Gio allouables.
+
+**Sondes** :
+- `startupProbe` jusqu'à 5 minutes, car les JVM démarrent ensemble sur 2 vCPU ;
+- puis `readiness` et `liveness` sur `/actuator/health/*`, ou `/healthz` pour le gateway.
+
+**Limite de débit** : `RATE_LIMIT_TRUSTED_PROXIES=2`. Deux proxys se trouvent devant le gateway (Traefik puis nginx), donc l'IP du client est l'avant-dernière de `X-Forwarded-For`.
+
+### 19.3 Secrets
+
+**Pourquoi les générer sur le serveur** : aucun mot de passe ne passe par Git, par le poste ou par les journaux SSM.
+
+`create-secrets.sh` crée :
+- **`neobank-secrets`**, avec 14 valeurs :
+  - mots de passe des 6 bases et du superutilisateur PostgreSQL (hexadécimal aléatoire) ;
+  - mots de passe des comptes techniques de core-banking ;
+  - clé de chiffrement TOTP ;
+  - admin initial `admin@neobank.ma`, avec un mot de passe aléatoire ;
+  - clé Groq, factice au départ.
+- **`neobank-jwt-keys`** : paire de clés RSA **3072 bits**, en suivant la recommandation du rapport de sécurité.
+
+Le script **ne remplace jamais** un Secret existant, sinon les mots de passe ne correspondraient plus aux bases déjà créées. Les Secrets sont chiffrés au repos par K3s.
+
+### 19.4 Déploiement et vérifications (14/12/2026)
+
+`k8s/deploy.sh 7151c46` : **11 pods `Running`, 0 redémarrage**. Les images ont été téléchargées depuis ECR grâce au rôle IAM de l'instance, ce qui confirme que `ecr-credential-provider` fonctionne.
+
+Test de bout en bout à travers Traefik :
+
+| Test | Résultat |
+|---|---|
+| Frontend et `/healthz` | 200 |
+| API sans jeton | 401 |
+| Inscription et connexion de 2 clients | 201 / 200 |
+| Connexion de l'admin créé automatiquement | 200, `ROLE_ADMIN` |
+| L'admin ouvre les comptes / un client essaie | 201 / **403** |
+| Dépôt de 100 par l'admin | 200 |
+| Virement de 20 entre clients (IBAN valides) | 201, `COMPLETED`. Soldes 80 / 20. |
+| L'admin tente de débiter le compte d'un client | **404** (correctif de la section 4) |
+| Notification par Kafka | Reçue |
+| Coach (consentement) | 200 |
+| `/api/actuator/*` | 401 |
+| 12 connexions ratées depuis Internet | 10 × 401, puis **429** : la limite de débit fonctionne |
+| IP vue par le gateway | La vraie IP publique du visiteur |
+| Un pod non autorisé tente de joindre postgres, kafka, identity ou frontend | **Bloqué** par les NetworkPolicies |
+| En-têtes depuis Internet | CSP, X-Frame-Options et COOP présents |
+
+**Mémoire au repos** : 3,9 Gio utilisés sur 7,6, et 3,7 Gio disponibles. Les services Java consomment entre 220 et 325 Mio, Kafka 361 Mio, PostgreSQL 136 Mio.
+
+### 19.5 Opérations courantes
+
+Le mot de passe de l'admin initial, à lire dans une session SSM. Il ne s'affiche que dans votre terminal :
+```bash
+aws ssm start-session --target i-0c8cdfd659693b01a
+sudo k3s kubectl -n neobank get secret neobank-secrets -o jsonpath='{.data.INITIAL_ADMIN_PASSWORD}' | base64 -d; echo
+```
+
+Mettre la vraie clé Groq. Elle est demandée sans être affichée :
+```bash
+sudo bash /root/neobank-k8s/set-groq-key.sh
+```
+
+Redéployer une nouvelle version, une fois ses images envoyées dans ECR :
+```bash
+k8s/deploy.sh <étiquette>
+```
+
+L'application est sur `http://<IP publique>` : 54.229.186.192 au 14/12/2026. L'IP change si le serveur est arrêté puis redémarré.
+
+---
+
+## 20. Sauvegardes PostgreSQL
+
+**Pourquoi** : le volume EBS survit à la perte du serveur, mais **pas à une erreur**. Une suppression accidentelle, une corruption ou une mauvaise migration y serait aussi enregistrée. Le plan prévoit donc des sauvegardes `pg_dump`, avec une copie sur le poste.
+
+**Ce qui a été mis en place :**
+
+| Élément | Détail |
+|---|---|
+| `k8s/50-postgres-backup.yaml` | Tâche planifiée Kubernetes (CronJob) **chaque nuit à 02:00 UTC** : `pg_dumpall`, compressé, sur un volume dédié de 2 Go. **7 jours** gardés. |
+| Contrôles intégrés | `pipefail` : si `pg_dumpall` échoue, la tâche échoue au lieu d'afficher un faux « OK ». L'archive doit être lisible, et le dump doit se terminer par « database cluster dump complete ». |
+| Sécurité | Utilisateur non root (`postgres`, UID 70), système de fichiers en lecture seule, mot de passe lu dans le Secret. Une NetworkPolicy autorise seulement cette tâche (en plus des services) à joindre PostgreSQL. |
+| `infra/backup/fetch-latest-backup.sh` | Rapatrie la dernière sauvegarde sur le poste dans `~/neobank-backups` (droits 700/600), par SSH à travers SSM. L'archive est vérifiée. |
+
+**Ce que le premier essai a révélé :**
+- La connexion a été refusée : la NetworkPolicy, mise à jour quelques secondes avant, n'était pas encore active.
+- Le script affichait quand même « Sauvegarde OK » avec un fichier vide, car l'erreur était masquée par le tube vers `gzip`.
+- Corrigé par les contrôles décrits ci-dessus.
+
+**Vérification de restauration** (14/12/2026) : la sauvegarde rapatriée a été restaurée dans un PostgreSQL 16 jetable. Résultat : les **6 bases** sont recréées, avec leurs utilisateurs (1 ADMIN et 4 clients de test) et le virement `COMPLETED`. Le conteneur de test a été supprimé ensuite.
+
+**Commandes :**
+```bash
+# sauvegarde immédiate (dans une session SSM)
+sudo k3s kubectl -n neobank create job backup-$(date +%s) --from=cronjob/postgres-backup
+# copier la dernière sauvegarde sur le poste
+infra/backup/fetch-latest-backup.sh
+# restaurer (sur une base vide)
+gzip -dc neobank-AAAAMMJJ-HHMMSS.sql.gz | psql -U postgres -d postgres
+```

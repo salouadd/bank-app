@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity-service
+  labels: {app: identity-service, tier: backend}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: identity-service}
+  template:
+    metadata:
+      labels: {app: identity-service, tier: backend}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 102
+        fsGroup: 102
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: identity-service
+          image: neobank/identity-service
+          ports: [{containerPort: 8081, name: http}]
+          env:
+            - {name: LOGGING_STRUCTURED_FORMAT_CONSOLE, value: ecs}
+            - {name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=60 -XX:MaxMetaspaceSize=192m -Xss512k -XX:+UseSerialGC -XX:+ExitOnOutOfMemoryError"}
+            - {name: SPRING_PROFILES_ACTIVE, value: "local"}
+            - {name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://postgres:5432/identity_db"}
+            - {name: SPRING_DATASOURCE_USERNAME, value: "identity"}
+            - {name: SPRING_DATASOURCE_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: IDENTITY_DB_PASSWORD}}}
+            - {name: IDENTITY_JWT_ISSUER, value: "identity-service"}
+            - {name: IDENTITY_JWT_AUDIENCE, value: "neobank-api"}
+            - {name: IDENTITY_JWT_ALLOW_EPHEMERAL_KEYS, value: "false"}
+            - {name: IDENTITY_JWT_PRIVATE_KEY_LOCATION, value: "file:/run/keys/jwt-private.pem"}
+            - {name: IDENTITY_JWT_PUBLIC_KEY_LOCATION, value: "file:/run/keys/jwt-public.pem"}
+            - {name: IDENTITY_KYC_STORAGE_PROVIDER, value: "local"}
+            - {name: IDENTITY_KYC_STORAGE_ROOT, value: "/app/uploads/kyc"}
+            - {name: SPRING_KAFKA_BOOTSTRAP_SERVERS, value: "kafka:9092"}
+            - {name: INITIAL_ADMIN_EMAIL, valueFrom: {secretKeyRef: {name: neobank-secrets, key: INITIAL_ADMIN_EMAIL}}}
+            - {name: INITIAL_ADMIN_PASSWORD, valueFrom: {secretKeyRef: {name: neobank-secrets, key: INITIAL_ADMIN_PASSWORD}}}
+          resources:
+            requests: {cpu: 100m, memory: 384Mi}
+            limits: {memory: 640Mi}
+          startupProbe:
+            httpGet: {path: /actuator/health/readiness, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /actuator/health/readiness, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /actuator/health/liveness, port: http}
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: tmp0, mountPath: /tmp}
+            - {name: tmp1, mountPath: /tmp/app}
+            - {name: data, mountPath: /app/uploads}
+            - {name: jwt-keys, mountPath: /run/keys, readOnly: true}
+      volumes:
+        - {name: tmp0, emptyDir: {sizeLimit: 64Mi}}
+        - {name: tmp1, emptyDir: {sizeLimit: 64Mi}}
+        - {name: data, persistentVolumeClaim: {claimName: identity-uploads}}
+        - name: jwt-keys
+          secret:
+            secretName: neobank-jwt-keys
+            defaultMode: 0440
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity-service
+spec:
+  selector: {app: identity-service}
+  ports: [{name: http, port: 8081, targetPort: http}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: identity-uploads
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
