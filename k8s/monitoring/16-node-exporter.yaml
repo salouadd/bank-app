@@ -19,7 +19,7 @@ spec:
           image: prom/node-exporter:v1.13.1
           args:
             - --path.rootfs=/host
-            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|boot/efi|snap|var/lib/kubelet|var/lib/rancher|mnt/neobank-data/k3s-storage)($|/)
+            - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|boot/efi|snap|etc|var/lib/kubelet|var/lib/rancher|mnt/neobank-data/k3s-storage)($|/)
             - --collector.filesystem.fs-types-exclude=^(tmpfs|overlay|squashfs|nsfs|proc|sysfs|cgroup2?|autofs|devpts|mqueue|securityfs|tracefs|debugfs|fusectl|configfs|bpf|pstore|ramfs|hugetlbfs|binfmt_misc|rpc_pipefs)$
             - --no-collector.netdev       # sans le réseau de l'hôte, il ne verrait que celui du pod
             - --no-collector.netstat
