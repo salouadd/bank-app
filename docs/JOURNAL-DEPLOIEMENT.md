@@ -34,6 +34,7 @@ Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fai
 20. [Sauvegardes PostgreSQL](#20-sauvegardes-postgresql)
 21. [CSP stricte (retrait de unsafe-inline)](#21-csp-stricte-retrait-de-unsafe-inline)
 22. [HTTPS et nom de domaine](#22-https-et-nom-de-domaine)
+23. [KYC obligatoire](#23-kyc-obligatoire)
 
 ---
 
@@ -627,3 +628,34 @@ gzip -dc neobank-AAAAMMJJ-HHMMSS.sql.gz | psql -U postgres -d postgres
 - TLS 1.2 et 1.3 acceptés, TLS 1.1 refusé.
 - L'accès direct par l'IP ne sert plus l'application (404).
 - Test de bout en bout en HTTPS : inscription, connexion, rôles, dépôt, virement 80/20, notification Kafka, coach, actuator bloqué. Tout est OK.
+
+---
+
+## 23. KYC obligatoire
+
+**Le problème** : à l'inscription, un client reçoit le statut `PENDING_KYC`, qui passe à `ACTIVE` quand l'admin valide sa pièce d'identité. Mais **aucun service ne lisait ce statut**. L'admin pouvait ouvrir un compte bancaire, et le client faire des virements, sans avoir jamais envoyé de pièce. En banque, c'est interdit (lutte contre le blanchiment).
+
+**Pourquoi** : l'application est découpée en microservices. Seul Identity connaît le statut KYC ; Core Banking et Payments ne vérifiaient que le rôle (`USER` ou `ADMIN`). Le contrat d'API ne définissait que les routes KYC, sans règle d'accès.
+
+**Correction** (commit `ab02bea`, déployée le 15/12/2026) :
+
+| Service | Règle |
+|---|---|
+| Identity | Nouvelle route `GET /users/admin/{id}` (ADMIN) : statut d'un client |
+| Core Banking | Avant d'ouvrir un compte, demande le statut à Identity avec le JWT de l'admin. Réponses : `409 KYC_REQUIRED` si le statut n'est pas `ACTIVE`, `404` si le client n'existe pas, `503` si Identity ne répond pas. Jamais d'ouverture par défaut. |
+| Payments | Virements (interne, SEPA, instantané) et ajout de bénéficiaire : `403 KYC_REQUIRED` si le claim `status` du JWT n'est pas `ACTIVE` (claim absent = refus) |
+| Frontend | Client non `ACTIVE` redirigé vers `/kyc`, avec un message. Côté admin, « Ouvrir un compte » remplacé par « KYC à valider ». |
+
+Le statut dans le JWT est figé jusqu'à la reconnexion suivante (jeton de 15 min). Après validation du KYC, le client doit se reconnecter, et le message le lui indique.
+
+**Vérifications :**
+- Tests automatiques : identity 68, core-banking 69, payment 48, frontend 65, tous OK.
+- Trivy : 0 CVE HIGH ou CRITICAL sur les 4 images reconstruites.
+- Parcours en ligne, en HTTPS :
+  - inscription, puis bénéficiaire, virement et ouverture de compte par l'admin, tous refusés ;
+  - envoi de la pièce, puis validation par l'admin : statut `ACTIVE` ;
+  - ouverture de compte acceptée ;
+  - ancien jeton toujours refusé, puis bénéficiaire accepté après reconnexion ;
+  - client de test supprimé ensuite.
+
+**Situation au déploiement** : 4 clients réels inscrits avant la correction ont déjà un compte bancaire, sans KYC validé. Ils ne peuvent plus faire de virement, et le site les envoie vers la page KYC pour envoyer leur pièce.
