@@ -15,6 +15,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65534
         runAsGroup: 65534
+        fsGroup: 65534                   # le Secret de configuration (0440) appartient alors au groupe du processus
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: alertmanager
