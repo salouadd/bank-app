@@ -29,8 +29,13 @@ public class KycRecord {
     @Column(name = "document_type", nullable = false, length = 30)
     private DocumentType documentType;
 
-    @Column(name = "document_number", nullable = false, length = 100)
+    /** Numéro de pièce chiffré (AES-256-GCM, format "v1:..."), jamais en clair : voir KycCrypto. */
+    @Column(name = "document_number", nullable = false, length = 255)
     private String documentNumber;
+
+    /** Empreinte HMAC-SHA256 du type + numéro : retrouver une même pièce sans la déchiffrer. */
+    @Column(name = "document_number_hash", length = 64)
+    private String documentNumberHash;
 
     @Column(name = "storage_key", nullable = false, length = 100)
     private String storageKey;

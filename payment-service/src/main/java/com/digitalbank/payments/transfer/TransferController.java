@@ -26,7 +26,7 @@ public class TransferController {
     public Response internal(@AuthenticationPrincipal Jwt jwt,
                              @RequestHeader("Idempotency-Key") String idempotencyKey,
                              @Valid @RequestBody Request req) {
-        return service.transfer(Caller.from(jwt), idempotencyKey, req);
+        return service.transfer(Caller.verified(jwt), idempotencyKey, req);
     }
 
     @GetMapping("/{id}")

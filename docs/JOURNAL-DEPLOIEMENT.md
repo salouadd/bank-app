@@ -34,6 +34,8 @@ Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fai
 20. [Sauvegardes PostgreSQL](#20-sauvegardes-postgresql)
 21. [CSP stricte (retrait de unsafe-inline)](#21-csp-stricte-retrait-de-unsafe-inline)
 22. [HTTPS et nom de domaine](#22-https-et-nom-de-domaine)
+23. [KYC obligatoire](#23-kyc-obligatoire)
+24. [Chiffrement des données KYC](#24-chiffrement-des-données-kyc)
 
 ---
 
@@ -627,3 +629,66 @@ gzip -dc neobank-AAAAMMJJ-HHMMSS.sql.gz | psql -U postgres -d postgres
 - TLS 1.2 et 1.3 acceptés, TLS 1.1 refusé.
 - L'accès direct par l'IP ne sert plus l'application (404).
 - Test de bout en bout en HTTPS : inscription, connexion, rôles, dépôt, virement 80/20, notification Kafka, coach, actuator bloqué. Tout est OK.
+
+---
+
+## 23. KYC obligatoire
+
+**Le problème** : à l'inscription, un client reçoit le statut `PENDING_KYC`, qui passe à `ACTIVE` quand l'admin valide sa pièce d'identité. Mais **aucun service ne lisait ce statut**. L'admin pouvait ouvrir un compte bancaire, et le client faire des virements, sans avoir jamais envoyé de pièce. En banque, c'est interdit (lutte contre le blanchiment).
+
+**Pourquoi** : l'application est découpée en microservices. Seul Identity connaît le statut KYC ; Core Banking et Payments ne vérifiaient que le rôle (`USER` ou `ADMIN`). Le contrat d'API ne définissait que les routes KYC, sans règle d'accès.
+
+**Correction** (commit `ab02bea`, déployée le 15/12/2026) :
+
+| Service | Règle |
+|---|---|
+| Identity | Nouvelle route `GET /users/admin/{id}` (ADMIN) : statut d'un client |
+| Core Banking | Avant d'ouvrir un compte, demande le statut à Identity avec le JWT de l'admin. Réponses : `409 KYC_REQUIRED` si le statut n'est pas `ACTIVE`, `404` si le client n'existe pas, `503` si Identity ne répond pas. Jamais d'ouverture par défaut. |
+| Payments | Virements (interne, SEPA, instantané) et ajout de bénéficiaire : `403 KYC_REQUIRED` si le claim `status` du JWT n'est pas `ACTIVE` (claim absent = refus) |
+| Frontend | Client non `ACTIVE` redirigé vers `/kyc`, avec un message. Côté admin, « Ouvrir un compte » remplacé par « KYC à valider ». |
+
+Le statut dans le JWT est figé jusqu'à la reconnexion suivante (jeton de 15 min). Après validation du KYC, le client doit se reconnecter, et le message le lui indique.
+
+**Vérifications :**
+- Tests automatiques : identity 68, core-banking 69, payment 48, frontend 65, tous OK.
+- Trivy : 0 CVE HIGH ou CRITICAL sur les 4 images reconstruites.
+- Parcours en ligne, en HTTPS :
+  - inscription, puis bénéficiaire, virement et ouverture de compte par l'admin, tous refusés ;
+  - envoi de la pièce, puis validation par l'admin : statut `ACTIVE` ;
+  - ouverture de compte acceptée ;
+  - ancien jeton toujours refusé, puis bénéficiaire accepté après reconnexion ;
+  - client de test supprimé ensuite.
+
+**Situation au déploiement** : 4 clients réels inscrits avant la correction ont déjà un compte bancaire, sans KYC validé. Ils ne peuvent plus faire de virement, et le site les envoie vers la page KYC pour envoyer leur pièce.
+
+---
+
+## 24. Chiffrement des données KYC
+
+**Constat** : les scans des pièces d'identité et les numéros de pièce étaient stockés **en clair**, dans le volume et dans la base. Seul le disque AWS était chiffré, ce qui protège du vol du disque mais pas d'un accès au serveur, à la base ou à une sauvegarde. Le numéro était seulement masqué à l'affichage (`****1234`).
+
+**Correction** (commit `dc628a8`, déployée le 15/12/2026), dans identity-service :
+
+| Donnée | Protection |
+|---|---|
+| Scans (PDF, JPEG, PNG) | Chiffrés en **AES-256-GCM** avant d'être écrits sur le disque (en-tête `NBKYC1`), déchiffrés seulement quand l'admin les télécharge |
+| Numéro de pièce | Chiffré en AES-256-GCM dans la base (`v1:…`) |
+| Empreinte du numéro | **HMAC-SHA256** avec une clé distincte : on retrouve une même pièce sans la déchiffrer. Une pièce déjà validée pour un autre client est refusée. |
+| Clés | Secret Kubernetes séparé `neobank-kyc-keys`, créé par `create-secrets.sh`. Obligatoires hors développement : le service refuse de démarrer sans elles. Elles ne sont ni dans Git ni dans les sauvegardes de la base. |
+
+GCM authentifie les données : un fichier modifié ou une mauvaise clé fait échouer la lecture, et l'application ne renvoie jamais de contenu altéré.
+
+**Migration** : au démarrage, le service chiffre ce qui existait déjà. Elle est idempotente et sans données personnelles dans les journaux. Avant le déploiement, j'ai fait une sauvegarde de la base et une copie des pièces (root seulement). La copie a été supprimée une fois la migration validée.
+
+**Vérifications :**
+- Tests : identity 81 (13 nouveaux : aller-retour, altération, mauvaise clé, empreinte normalisée, validation des clés, migration, remplacement atomique).
+- Trivy : 0 CVE HIGH ou CRITICAL sur l'image.
+- Sur le serveur :
+  - « 1 document number(s) and 1 file(s) encrypted » ;
+  - plus aucun fichier ni numéro en clair ;
+  - le document existant, téléchargé par l'admin, est **identique octet pour octet** à l'original.
+- Parcours en ligne : nouvelle pièce enregistrée chiffrée (`NBKYC1`, `v1:`) ; même pièce envoyée par un autre client refusée (400).
+
+**À retenir :**
+- **Sauvegarder les clés `neobank-kyc-keys` hors du serveur** (gestionnaire de mots de passe). Sans elles, les pièces sont définitivement illisibles.
+- Les sauvegardes de la base faites **avant** le 15/12/2026 à 00:47 contiennent encore les numéros en clair. Elles disparaissent d'elles-mêmes après 7 jours.

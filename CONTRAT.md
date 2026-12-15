@@ -116,6 +116,11 @@ Le client n'appelle **que** le gateway. Colonne « Reçu par le service » = che
 
 Supprimés du gateway : `/api/auth/**`, `/users/**` et `/kyc/**` (routes directes sans `/api`) ✅ (4).
 
+**Règle KYC** (obligatoire, vérifiée côté serveur) : un client `PENDING_KYC` ne peut ni avoir de compte bancaire ni engager d'argent.
+- Core Banking `POST /api/v1/accounts` : demande le statut à Identity (`GET /users/admin/{id}`, avec le JWT de l'admin) ; `409 KYC_REQUIRED` si le statut n'est pas `ACTIVE`, `503` si Identity ne répond pas.
+- Payments (virements internes, SEPA, instantanés, ajout de bénéficiaire) : `403 KYC_REQUIRED` si le claim `status` du JWT n'est pas `ACTIVE`. Après validation du KYC, le nouveau statut est pris en compte à la connexion suivante (JWT de 15 min).
+- Front : un client non `ACTIVE` est redirigé vers `/kyc` ; le bouton « Ouvrir un compte » de l'admin est désactivé.
+
 ### 4.2 Core Banking — `/api/accounts/**` → `/api/v1/accounts/**` ; `/api/v2/...` → identique
 
 | Méthode et chemin client | Reçu par le service | Accès | Statut |

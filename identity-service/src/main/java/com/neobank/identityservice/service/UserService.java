@@ -4,6 +4,7 @@ import com.neobank.identityservice.dto.RegisterRequest;
 import com.neobank.identityservice.dto.UserResponse;
 import com.neobank.identityservice.exception.EmailAlreadyExistsException;
 import com.neobank.identityservice.exception.InvalidRequestException;
+import com.neobank.identityservice.exception.ResourceNotFoundException;
 import com.neobank.identityservice.messaging.UserRegistered;
 import com.neobank.identityservice.model.*;
 import com.neobank.identityservice.repository.ProfileRepository;
@@ -112,6 +113,22 @@ public class UserService {
                             .build();
                 })
                 .toList();
+    }
+
+    /** Un utilisateur par son id (back-office), avec son statut : Core Banking s'en sert pour vérifier le KYC. */
+    public UserResponse getUser(UUID id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+        Profile profile = profileRepository.findByUserId(id).orElse(null);
+        return UserResponse.builder()
+                .id(user.getId())
+                .email(user.getEmail())
+                .role(user.getRole())
+                .status(user.getStatus())
+                .firstName(profile != null ? profile.getFirstName() : null)
+                .lastName(profile != null ? profile.getLastName() : null)
+                .createdAt(user.getCreatedAt())
+                .build();
     }
 
     private boolean isNormalizedEmailConflict(DataIntegrityViolationException exception) {

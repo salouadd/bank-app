@@ -5,6 +5,8 @@ export type JwtClaims = {
   role: UserRole
   exp: number
   subject?: string
+  /** Statut du compte (ACTIVE une fois le KYC validé, PENDING_KYC avant). */
+  status?: string
 }
 
 export function decodeJwt(token: string): JwtClaims | null {
@@ -30,6 +32,7 @@ export function decodeJwt(token: string): JwtClaims | null {
       role: claims.role,
       exp: claims.exp,
       subject: typeof claims.sub === 'string' ? claims.sub : undefined,
+      status: typeof claims.status === 'string' ? claims.status : undefined,
     }
   } catch {
     return null

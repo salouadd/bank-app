@@ -20,6 +20,22 @@ public record Caller(UUID userId, String token) {
         }
     }
 
+    /** Statut du compte utilisateur une fois le KYC validé (claim "status" du JWT émis par Identity). */
+    static final String KYC_VERIFIED_STATUS = "ACTIVE";
+
+    /**
+     * Comme {@link #from(Jwt)}, pour les opérations qui engagent de l'argent (virements, bénéficiaires) :
+     * refusées tant que le KYC n'est pas validé. Claim absent = refus. Le JWT dure 15 min : après validation
+     * du KYC, l'accès s'ouvre au plus tard à la reconnexion suivante.
+     */
+    public static Caller verified(Jwt jwt) {
+        Caller caller = from(jwt);
+        if (!KYC_VERIFIED_STATUS.equals(jwt.getClaimAsString("status"))) {
+            throw new KycRequiredException();
+        }
+        return caller;
+    }
+
     @Override
     public String toString() {
         return "Caller[userId=" + userId + "]";   // jamais le JWT dans les logs

@@ -12,4 +12,5 @@ import java.util.UUID;
 public interface KycRecordRepository extends JpaRepository<KycRecord, UUID> {
     List<KycRecord> findByUserId(UUID userId);
     List<KycRecord> findByVerificationStatus(KycStatus verificationStatus);
+    boolean existsByDocumentNumberHashAndVerificationStatusAndUserIdNot(String documentNumberHash, KycStatus status, UUID userId);
 }

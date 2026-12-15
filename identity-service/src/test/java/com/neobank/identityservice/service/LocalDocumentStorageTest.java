@@ -56,4 +56,22 @@ class LocalDocumentStorageTest {
             assertArrayEquals(content, inputStream.readAllBytes());
         }
     }
+
+    @Test
+    void replaceOverwritesAnExistingDocumentOnly() throws IOException {
+        DocumentStorageProperties properties = new DocumentStorageProperties();
+        properties.setStorageRoot(temporaryDirectory);
+        DocumentStorage storage = new LocalDocumentStorage(properties);
+        String key = storage.store("%PDF-1.7 old".getBytes());
+
+        storage.replace(key, "new content".getBytes());
+
+        try (InputStream inputStream = storage.load(key).getInputStream()) {
+            assertArrayEquals("new content".getBytes(), inputStream.readAllBytes());
+        }
+        assertThrows(IOException.class, () -> storage.replace(java.util.UUID.randomUUID().toString(), new byte[1]));
+        try (var files = java.nio.file.Files.list(temporaryDirectory)) {
+            org.junit.jupiter.api.Assertions.assertEquals(1, files.count());   // aucun fichier temporaire oublié
+        }
+    }
 }

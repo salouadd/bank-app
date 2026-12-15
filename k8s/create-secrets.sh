@@ -4,6 +4,7 @@
 # Les valeurs sont générées ici et ne sont jamais affichées ni envoyées ailleurs.
 #   - neobank-secrets  : mots de passe des bases et comptes techniques, clé TOTP, admin initial, clé Groq
 #   - neobank-jwt-keys : paire RSA 3072 bits de signature des JWT
+#   - neobank-kyc-keys : clés AES-256 et HMAC des données KYC (les perdre = pièces illisibles : à sauvegarder)
 # Clé Groq : provisoire ("mock-key-for-dev") ; la remplacer avec set-groq-key.sh.
 set -euo pipefail
 NS=neobank
@@ -43,4 +44,13 @@ else
   $K create secret generic neobank-jwt-keys \
     --from-file=jwt-private.pem="$D/jwt-private.pem" --from-file=jwt-public.pem="$D/jwt-public.pem" >/dev/null
   echo "neobank-jwt-keys créé (RSA 3072 bits)"
+fi
+
+if $K get secret neobank-kyc-keys >/dev/null 2>&1; then
+  echo "neobank-kyc-keys existe déjà : conservé"
+else
+  $K create secret generic neobank-kyc-keys \
+    --from-literal=KYC_ENCRYPTION_KEY="$(openssl rand -base64 32)" \
+    --from-literal=KYC_HMAC_KEY="$(openssl rand -base64 32)" >/dev/null
+  echo "neobank-kyc-keys créé (AES-256 + HMAC) : à sauvegarder hors du serveur"
 fi

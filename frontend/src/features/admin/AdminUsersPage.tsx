@@ -105,12 +105,21 @@ export function AdminUsersPage() {
                       {accountsQuery.isPending ? '…' : count}
                     </td>
                     <td className="px-5 py-4 text-right">
-                      <Link
-                        className="whitespace-nowrap rounded-lg bg-amber-300 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-200"
-                        to={`/admin/accounts?customerId=${encodeURIComponent(user.id)}`}
-                      >
-                        Ouvrir un compte
-                      </Link>
+                      {user.status === 'ACTIVE' ? (
+                        <Link
+                          className="whitespace-nowrap rounded-lg bg-amber-300 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-amber-200"
+                          to={`/admin/accounts?customerId=${encodeURIComponent(user.id)}`}
+                        >
+                          Ouvrir un compte
+                        </Link>
+                      ) : (
+                        <span
+                          className="whitespace-nowrap rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-400"
+                          title="Validez d’abord une pièce d’identité dans l’onglet KYC"
+                        >
+                          KYC à valider
+                        </span>
+                      )}
                     </td>
                   </tr>
                 )

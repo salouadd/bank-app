@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { ApiError } from '../../api/errors'
+import { useAuth } from '../../auth/useAuth'
 import { ErrorBanner } from '../../components/ErrorBanner'
 import { FormField } from '../../components/FormField'
 import { formatDate } from '../../lib/format'
@@ -26,6 +27,7 @@ const statusClass: Record<KycDocument['verificationStatus'], string> = {
 }
 
 export function KycPage() {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const documentsQuery = useQuery({ queryKey: ['kyc-documents'], queryFn: getMyKycDocuments })
   const [file, setFile] = useState<File | null>(null)
@@ -80,6 +82,13 @@ export function KycPage() {
     <section>
       <p className="text-sm font-medium text-cyan-200">Vérification d’identité</p>
       <h1 className="mt-2 text-3xl font-semibold tracking-tight">Mes documents KYC</h1>
+      {user?.status !== 'ACTIVE' && (
+        <p className="mt-4 max-w-3xl rounded-xl border border-amber-300/30 bg-amber-300/10 p-4 text-sm text-amber-100">
+          Pour activer votre compte, envoyez une pièce d’identité. Un conseiller la vérifie, puis vous
+          pourrez accéder à vos comptes et faire des virements. Une fois votre identité validée,
+          déconnectez-vous puis reconnectez-vous.
+        </p>
+      )}
       <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_0.85fr]">
         <div>
           {documentsQuery.isPending && (

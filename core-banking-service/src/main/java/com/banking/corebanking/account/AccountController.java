@@ -1,6 +1,7 @@
 package com.banking.corebanking.account;
 
 import com.banking.corebanking.exception.ResourceNotFoundException;
+import com.banking.corebanking.kyc.CustomerKycGuard;
 import com.banking.corebanking.security.AccessGuard;
 import com.banking.corebanking.transaction.TransactionRequest;
 import com.banking.corebanking.transaction.TransactionResponse;
@@ -32,16 +33,19 @@ public class AccountController {
 
     private final AccountService accountService;
     private final AccessGuard accessGuard;
+    private final CustomerKycGuard kycGuard;
 
-    public AccountController(AccountService accountService, AccessGuard accessGuard) {
+    public AccountController(AccountService accountService, AccessGuard accessGuard, CustomerKycGuard kycGuard) {
         this.accountService = accountService;
         this.accessGuard = accessGuard;
+        this.kycGuard = kycGuard;
     }
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    @Operation(summary = "Create a new account (back-office)")
+    @Operation(summary = "Create a new account (back-office) — only for a customer whose KYC is verified")
     public AccountResponse create(@Valid @RequestBody AccountRequest request) {
+        kycGuard.requireVerified(request.customerId());
         return accountService.create(request);
     }
 

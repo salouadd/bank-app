@@ -13,6 +13,9 @@ public interface DocumentStorage {
 
     void delete(String storageKey) throws IOException;
 
+    /** Remplace le contenu d'un objet existant (écriture atomique) : sert à chiffrer les pièces déjà stockées. */
+    void replace(String storageKey, byte[] content) throws IOException;
+
     static String newStorageKey() {
         return UUID.randomUUID().toString();
     }

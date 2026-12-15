@@ -79,6 +79,7 @@ class AccessControlWebTest {
     @Autowired
     private MockMvc mvc;
 
+    @MockitoBean private com.banking.corebanking.kyc.CustomerKycGuard kycGuard;
     @MockitoBean private AccountService accountService;
     @MockitoBean private AccountRepository accountRepository;
     @MockitoBean private TransactionService transactionService;
@@ -368,5 +369,42 @@ class AccessControlWebTest {
                         .with(httpBasic("operator", "test-operator-password"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"status\":\"BLOCKED\"}"))
                 .andExpect(status().isForbidden());
+    }
+
+    // ------------------------------------------------------------------ KYC avant ouverture de compte
+
+    private static final String NEW_ACCOUNT = "{\"accountNumber\":\"FR7630006000011234567890189\",\"customerId\":\"%s\","
+            + "\"accountType\":\"CHECKING\",\"currency\":\"EUR\"}";
+
+    @Test
+    void ouvertureDeComptePourUnClientSansKycValide_409KycRequired() throws Exception {
+        org.mockito.Mockito.doThrow(new com.banking.corebanking.kyc.KycRequiredException())
+                .when(kycGuard).requireVerified(ALICE);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/accounts")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(NEW_ACCOUNT.formatted(ALICE)).with(admin()))
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.code")
+                        .value("KYC_REQUIRED"));
+        org.mockito.Mockito.verify(accountService, org.mockito.Mockito.never()).create(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    void ouvertureDeComptePourUnClientAvecKycValide_201() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/accounts")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(NEW_ACCOUNT.formatted(BOB)).with(admin()))
+                .andExpect(status().isCreated());
+        org.mockito.Mockito.verify(kycGuard).requireVerified(BOB);
+    }
+
+    @Test
+    void identityInjoignable_503() throws Exception {
+        org.mockito.Mockito.doThrow(new com.banking.corebanking.kyc.IdentityUnavailableException("down", null))
+                .when(kycGuard).requireVerified(ALICE);
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/accounts")
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content(NEW_ACCOUNT.formatted(ALICE)).with(admin()))
+                .andExpect(status().isServiceUnavailable());
     }
 }

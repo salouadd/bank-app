@@ -108,7 +108,8 @@ class PaymentsSecurityTest {
                         .header("Idempotency-Key", "payment-key-1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"sourceIban\":\"FR76\",\"destinationIban\":\"DE89\",\"amount\":1.00}")
-                        .with(jwt().jwt(j -> j.claim("userId", ALICE.toString()).claim("role", "ROLE_USER"))
+                        .with(jwt().jwt(j -> j.claim("userId", ALICE.toString()).claim("role", "ROLE_USER")
+                                        .claim("status", "ACTIVE"))
                                 .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INSUFFICIENT_FUNDS"))
@@ -140,5 +141,70 @@ class PaymentsSecurityTest {
                 .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
                 .andExpect(jsonPath("$.fields.sourceIban").exists())
                 .andExpect(jsonPath("$.fields.amount").exists());
+    }
+
+    // ---- KYC : pas de virement ni de bénéficiaire tant que l'identité n'est pas vérifiée
+
+    @Test
+    void virementAvecKycEnAttente_403KycRequired_etRienNEstEnvoye() throws Exception {
+        mvc.perform(post("/payments/transfers/internal")
+                        .header("Idempotency-Key", "kyc-key-1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceIban\":\"FR76\",\"destinationIban\":\"DE89\",\"amount\":1.00}")
+                        .with(jwt().jwt(j -> j.claim("userId", ALICE.toString()).claim("role", "ROLE_USER")
+                                        .claim("status", "PENDING_KYC"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("KYC_REQUIRED"));
+        verify(transferService, never()).transfer(any(), any(), any());
+    }
+
+    @Test
+    void virementSansClaimStatus_403KycRequired() throws Exception {
+        mvc.perform(post("/payments/transfers/internal")
+                        .header("Idempotency-Key", "kyc-key-2")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceIban\":\"FR76\",\"destinationIban\":\"DE89\",\"amount\":1.00}")
+                        .with(jwt().jwt(j -> j.claim("userId", ALICE.toString()).claim("role", "ROLE_USER"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("KYC_REQUIRED"));
+        verify(transferService, never()).transfer(any(), any(), any());
+    }
+
+    @Test
+    void ajoutBeneficiaireAvecKycEnAttente_403KycRequired() throws Exception {
+        mvc.perform(post("/payments/beneficiaries")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"Bob\",\"iban\":\"DE89370400440532013000\"}")
+                        .with(jwt().jwt(j -> j.claim("userId", ALICE.toString()).claim("role", "ROLE_USER")
+                                        .claim("status", "PENDING_KYC"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("KYC_REQUIRED"));
+        verify(beneficiaryService, never()).add(any(), any());
+    }
+
+    @Test
+    void lectureAvecKycEnAttente_resteAutorisee() throws Exception {
+        when(queries.list(ALICE)).thenReturn(List.of());
+        mvc.perform(get("/payments/transfers")
+                        .with(jwt().jwt(j -> j.claim("userId", ALICE.toString()).claim("role", "ROLE_USER")
+                                        .claim("status", "PENDING_KYC"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void virementAvecKycValide_passe() throws Exception {
+        mvc.perform(post("/payments/transfers/internal")
+                        .header("Idempotency-Key", "kyc-key-3")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"sourceIban\":\"FR76\",\"destinationIban\":\"DE89\",\"amount\":1.00}")
+                        .with(jwt().jwt(j -> j.claim("userId", ALICE.toString()).claim("role", "ROLE_USER")
+                                        .claim("status", "ACTIVE"))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isCreated());
+        verify(transferService).transfer(any(), eq("kyc-key-3"), any());
     }
 }
