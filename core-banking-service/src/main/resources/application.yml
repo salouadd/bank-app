@@ -49,6 +49,9 @@ springdoc:
 
 # Comptes techniques de la banque (CONTRAT.md §10.3), créés au démarrage s'ils n'existent pas
 banking:
+  # Identity : vérification du KYC avant toute ouverture de compte (réseau interne)
+  identity:
+    base-url: ${IDENTITY_SERVICE_URL:http://localhost:8081}
   technical-accounts:
     sepa-outgoing: ${SEPA_OUTGOING_ACCOUNT_NUMBER:NEOBANK-SEPA-OUT}
 

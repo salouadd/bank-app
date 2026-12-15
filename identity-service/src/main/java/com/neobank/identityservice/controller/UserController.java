@@ -18,12 +18,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/users")
@@ -79,5 +81,13 @@ public class UserController {
             security = @SecurityRequirement(name = "bearerAuth"))
     public ResponseEntity<List<UserResponse>> listUsers() {
         return ResponseEntity.ok(userService.listUsers());
+    }
+
+    @GetMapping("/admin/{id}")
+    @Operation(summary = "Lire un utilisateur",
+            description = "Réservé au rôle ADMIN. Utilisé par Core Banking pour vérifier le KYC avant d'ouvrir un compte.",
+            security = @SecurityRequirement(name = "bearerAuth"))
+    public ResponseEntity<UserResponse> getUser(@PathVariable UUID id) {
+        return ResponseEntity.ok(userService.getUser(id));
     }
 }

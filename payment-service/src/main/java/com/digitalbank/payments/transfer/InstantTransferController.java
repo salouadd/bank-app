@@ -21,6 +21,6 @@ public class InstantTransferController {
     public TransferDtos.Response send(@AuthenticationPrincipal Jwt jwt,
                                       @RequestHeader("Idempotency-Key") String idempotencyKey,
                                       @Valid @RequestBody SepaRequest req) {
-        return service.send(Caller.from(jwt), idempotencyKey, req);
+        return service.send(Caller.verified(jwt), idempotencyKey, req);
     }
 }

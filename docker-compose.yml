@@ -137,6 +137,7 @@ services:
       BANKING_OPERATOR_PASSWORD: ${BANKING_OPERATOR_PASSWORD:?Renseignez BANKING_OPERATOR_PASSWORD dans .env}
       PAYMENT_SERVICE_PASSWORD: ${PAYMENT_SERVICE_PASSWORD:?Renseignez PAYMENT_SERVICE_PASSWORD dans .env}   # compte de service de Payments (remboursements SEPA)
       SEPA_OUTGOING_ACCOUNT_NUMBER: NEOBANK-SEPA-OUT     # compte technique créé au démarrage (CONTRAT.md §10.3)
+      IDENTITY_SERVICE_URL: http://identity-service:8081   # vérification du KYC avant ouverture de compte
     depends_on:
       postgres: { condition: service_healthy }
 

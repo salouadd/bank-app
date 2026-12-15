@@ -13,10 +13,14 @@ afterEach(() => {
   sessionStorage.clear()
 })
 
-function renderGuardedRoutes(role?: 'ROLE_USER' | 'ROLE_ADMIN', initialPath = '/private') {
+function renderGuardedRoutes(
+  role?: 'ROLE_USER' | 'ROLE_ADMIN',
+  initialPath = '/private',
+  status = 'ACTIVE',
+) {
   if (role) {
     const claims = btoa(
-      JSON.stringify({ userId: 'user-id', role, exp: Math.floor(Date.now() / 1000) + 3600 }),
+      JSON.stringify({ userId: 'user-id', role, status, exp: Math.floor(Date.now() / 1000) + 3600 }),
     )
     sessionStorage.setItem(authStorageKey, `header.${claims}.signature`)
   }
@@ -30,6 +34,7 @@ function renderGuardedRoutes(role?: 'ROLE_USER' | 'ROLE_ADMIN', initialPath = '/
             <Route element={<ProtectedRoute />}>
               <Route element={<ClientRoute />}>
                 <Route path="/private" element={<p>Zone protégée</p>} />
+                <Route path="/kyc" element={<p>Page KYC</p>} />
               </Route>
               <Route element={<AdminRoute />}>
                 <Route path="/admin" element={<p>Administration</p>} />
@@ -68,5 +73,15 @@ describe('route guards', () => {
   it('keeps admins out of client pages', () => {
     renderGuardedRoutes('ROLE_ADMIN', '/private')
     expect(screen.getByText('Administration')).toBeTruthy()
+  })
+
+  it('sends users whose KYC is pending to the KYC page', () => {
+    renderGuardedRoutes('ROLE_USER', '/private', 'PENDING_KYC')
+    expect(screen.getByText('Page KYC')).toBeTruthy()
+  })
+
+  it('lets users whose KYC is pending open the KYC page', () => {
+    renderGuardedRoutes('ROLE_USER', '/kyc', 'PENDING_KYC')
+    expect(screen.getByText('Page KYC')).toBeTruthy()
   })
 })

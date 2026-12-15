@@ -57,4 +57,14 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> dataIntegrity(DataIntegrityViolationException exception) {
         return ApiError.response(HttpStatus.CONFLICT, "CONFLICT", "The request conflicts with existing data");
     }
+
+    @ExceptionHandler(com.banking.corebanking.kyc.KycRequiredException.class)
+    public ResponseEntity<ApiError> kycRequired(com.banking.corebanking.kyc.KycRequiredException exception) {
+        return ApiError.response(HttpStatus.CONFLICT, "KYC_REQUIRED", exception.getMessage());
+    }
+
+    @ExceptionHandler(com.banking.corebanking.kyc.IdentityUnavailableException.class)
+    public ResponseEntity<ApiError> identityUnavailable(com.banking.corebanking.kyc.IdentityUnavailableException exception) {
+        return ApiError.response(HttpStatus.SERVICE_UNAVAILABLE, "SERVICE_UNAVAILABLE", "KYC cannot be checked right now, retry later");
+    }
 }

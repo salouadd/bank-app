@@ -248,6 +248,27 @@ class SecurityAuthorizationTest {
     }
 
     @Test
+    void regularUserCannotReadAnotherUser() throws Exception {
+        mockMvc.perform(get("/users/admin/{id}", UUID.randomUUID())
+                        .with(SecurityMockMvcRequestPostProcessors.user("regular-user").roles("USER")))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(userService);
+    }
+
+    @Test
+    void administratorReadsUserStatus() throws Exception {
+        UUID userId = UUID.randomUUID();
+        when(userService.getUser(userId)).thenReturn(UserResponse.builder()
+                .id(userId).email("client@example.com").role(Role.ROLE_USER).status(UserStatus.PENDING_KYC).build());
+
+        mockMvc.perform(get("/users/admin/{id}", userId)
+                        .with(SecurityMockMvcRequestPostProcessors.user("administrator").roles("ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers
+                        .jsonPath("$.status").value("PENDING_KYC"));
+    }
+
+    @Test
     void onlyAdministratorCanReadKycDocumentFile() throws Exception {
         mockMvc.perform(get("/kyc/admin/documents/{id}/file", java.util.UUID.randomUUID())
                         .with(SecurityMockMvcRequestPostProcessors.user("regular-user").roles("USER")))

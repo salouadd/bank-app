@@ -21,7 +21,7 @@ public class BeneficiaryController {
     @ResponseStatus(HttpStatus.CREATED)
     public Response add(@AuthenticationPrincipal Jwt jwt,
                         @Valid @RequestBody CreateRequest req) {
-        return service.add(Caller.from(jwt).userId(), req);
+        return service.add(Caller.verified(jwt).userId(), req);
     }
 
     @GetMapping
