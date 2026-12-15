@@ -79,6 +79,12 @@ identity:
     storage-root: ${IDENTITY_KYC_STORAGE_ROOT:uploads/kyc}
     max-file-bytes: ${IDENTITY_KYC_MAX_FILE_BYTES:10485760}
     storage-provider: ${IDENTITY_KYC_STORAGE_PROVIDER:local}
+    # Chiffrement applicatif des pièces et numéros (Base64, 32 octets). Clés aléatoires en mémoire si absentes
+    # (dev/tests seulement) ; obligatoires en production (application-prod.yml) et sur le serveur (Secret neobank-kyc-keys).
+    encryption:
+      key: ${IDENTITY_KYC_ENCRYPTION_KEY:}
+      hmac-key: ${IDENTITY_KYC_HMAC_KEY:}
+      allow-ephemeral-keys: ${IDENTITY_KYC_ALLOW_EPHEMERAL_KEYS:true}
 
 logging:
   pattern:

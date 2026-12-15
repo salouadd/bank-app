@@ -29,6 +29,10 @@ identity:
     storage-provider: ${IDENTITY_KYC_STORAGE_PROVIDER}
     storage-root: ${IDENTITY_KYC_STORAGE_ROOT}
     max-file-bytes: ${IDENTITY_KYC_MAX_FILE_BYTES:10485760}
+    encryption:
+      key: ${IDENTITY_KYC_ENCRYPTION_KEY}
+      hmac-key: ${IDENTITY_KYC_HMAC_KEY}
+      allow-ephemeral-keys: false
 
 logging:
   level:

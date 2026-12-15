@@ -109,6 +109,10 @@ services:
       IDENTITY_JWT_PUBLIC_KEY_LOCATION: file:/run/keys/jwt-public.pem
       IDENTITY_KYC_STORAGE_PROVIDER: local
       IDENTITY_KYC_STORAGE_ROOT: /app/uploads/kyc
+      # Chiffrement des pièces et numéros KYC (Base64, 32 octets, deux clés différentes) : openssl rand -base64 32
+      IDENTITY_KYC_ALLOW_EPHEMERAL_KEYS: "false"
+      IDENTITY_KYC_ENCRYPTION_KEY: ${IDENTITY_KYC_ENCRYPTION_KEY:?Renseignez IDENTITY_KYC_ENCRYPTION_KEY dans .env}
+      IDENTITY_KYC_HMAC_KEY: ${IDENTITY_KYC_HMAC_KEY:?Renseignez IDENTITY_KYC_HMAC_KEY dans .env}
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092          # producteur Kafka (étape 7)
       # Administrateur initial : créé au démarrage si la base n'a encore AUCUN admin (CONTRAT.md §10.1)
       INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}

@@ -9,6 +9,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.UUID;
 
@@ -45,6 +46,21 @@ public class LocalDocumentStorage implements DocumentStorage {
     @Override
     public void delete(String storageKey) throws IOException {
         Files.deleteIfExists(resolve(storageKey));
+    }
+
+    @Override
+    public void replace(String storageKey, byte[] content) throws IOException {
+        Path target = resolve(storageKey);
+        if (!Files.isRegularFile(target)) {
+            throw new IOException("KYC object is unavailable");
+        }
+        Path tmp = Files.createTempFile(storageRoot, ".replace-", ".tmp");
+        try {
+            Files.write(tmp, content, StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING);
+            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
     }
 
     private Path resolve(String storageKey) throws IOException {

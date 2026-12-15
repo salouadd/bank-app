@@ -5,6 +5,7 @@ import com.neobank.identityservice.dto.KycDocumentFile;
 import com.neobank.identityservice.exception.ResourceNotFoundException;
 import com.neobank.identityservice.exception.InvalidKycTransitionException;
 import com.neobank.identityservice.exception.InvalidRequestException;
+import com.neobank.identityservice.kyc.KycCrypto;
 import com.neobank.identityservice.model.DocumentType;
 import com.neobank.identityservice.model.KycRecord;
 import com.neobank.identityservice.model.KycStatus;
@@ -14,7 +15,7 @@ import com.neobank.identityservice.repository.KycRecordRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.core.io.Resource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
@@ -36,6 +37,7 @@ public class KycService {
     private final KycRecordRepository kycRecordRepository;
     private final DocumentStorage documentStorage;
     private final DocumentStorageProperties storageProperties;
+    private final KycCrypto crypto;
     private static final List<String> ALLOWED_EXTENSIONS = List.of(".pdf", ".jpg", ".jpeg", ".png");
 
     @Transactional
@@ -63,9 +65,18 @@ public class KycService {
         }
 
         String contentType = validateContent(extension, content);
+
+        // Une même pièce déjà validée pour un AUTRE client : refus (comparaison par empreinte, sans déchiffrer)
+        String number = documentNumber.trim();
+        String fingerprint = crypto.documentFingerprint(documentType.name(), number);
+        if (kycRecordRepository.existsByDocumentNumberHashAndVerificationStatusAndUserIdNot(
+                fingerprint, KycStatus.VERIFIED, user.getId())) {
+            throw new InvalidRequestException("Cette pièce d'identité est déjà associée à un autre client");
+        }
+
         String storageKey;
         try {
-            storageKey = documentStorage.store(content);
+            storageKey = documentStorage.store(crypto.encryptFile(content));   // jamais en clair sur le disque
         } catch (IOException exception) {
             throw new IllegalStateException("Impossible de stocker le document KYC", exception);
         }
@@ -75,7 +86,8 @@ public class KycService {
             KycRecord record = KycRecord.builder()
                     .user(user)
                     .documentType(documentType)
-                    .documentNumber(documentNumber.trim())
+                    .documentNumber(crypto.encryptField(number))
+                    .documentNumberHash(fingerprint)
                     .storageKey(storageKey)
                     .contentType(contentType)
                     .verificationStatus(KycStatus.PENDING)
@@ -145,7 +157,7 @@ public class KycService {
                 .id(doc.getId())
                 .userId(doc.getUser().getId())
                 .documentType(doc.getDocumentType())
-                .documentNumberMasked(maskDocumentNumber(doc.getDocumentNumber()))
+                .documentNumberMasked(maskDocumentNumber(readDocumentNumber(doc)))
                 .verificationStatus(doc.getVerificationStatus())
                 .submittedAt(doc.getCreatedAt())
                 .build();
@@ -157,7 +169,7 @@ public class KycService {
                         .id(doc.getId())
                         .userId(user.getId())
                         .documentType(doc.getDocumentType())
-                        .documentNumberMasked(maskDocumentNumber(doc.getDocumentNumber()))
+                        .documentNumberMasked(maskDocumentNumber(readDocumentNumber(doc)))
                         .verificationStatus(doc.getVerificationStatus())
                         .submittedAt(doc.getCreatedAt())
                         .build())
@@ -169,11 +181,18 @@ public class KycService {
         KycRecord record = kycRecordRepository.findById(documentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Document KYC non trouvé"));
         try {
-            Resource resource = documentStorage.load(record.getStorageKey());
-            return new KycDocumentFile(resource, record.getContentType());
+            byte[] stored = documentStorage.load(record.getStorageKey()).getContentAsByteArray();
+            // pièces enregistrées avant le chiffrement : chiffrées au démarrage par KycEncryptionMigration
+            byte[] plain = crypto.isEncryptedFile(stored) ? crypto.decryptFile(stored) : stored;
+            return new KycDocumentFile(new ByteArrayResource(plain), record.getContentType());
         } catch (IOException exception) {
             throw new IllegalStateException("Impossible de lire le document KYC stocké", exception);
         }
+    }
+
+    private String readDocumentNumber(KycRecord doc) {
+        String stored = doc.getDocumentNumber();
+        return crypto.isEncryptedField(stored) ? crypto.decryptField(stored) : stored;
     }
 
     private String maskDocumentNumber(String documentNumber) {

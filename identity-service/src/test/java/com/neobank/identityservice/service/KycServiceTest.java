@@ -14,6 +14,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
+import com.neobank.identityservice.kyc.KycCrypto;
+import com.neobank.identityservice.kyc.KycEncryptionProperties;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
@@ -40,8 +43,17 @@ class KycServiceTest {
     @Mock
     private DocumentStorageProperties storageProperties;
 
+    @Spy
+    private KycCrypto crypto = new KycCrypto(ephemeralKeys());
+
     @InjectMocks
     private KycService kycService;
+
+    private static KycEncryptionProperties ephemeralKeys() {
+        KycEncryptionProperties properties = new KycEncryptionProperties();
+        properties.setAllowEphemeralKeys(true);
+        return properties;
+    }
 
     @Test
     void verificationOfPendingDocumentActivatesPendingUser() {
@@ -123,7 +135,7 @@ class KycServiceTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "..\\identity.pdf", "application/pdf", "%PDF-1.7 sample".getBytes()
         );
-        when(documentStorage.store(file.getBytes())).thenReturn("4e20d468-b215-4fb1-b877-c035f43a84d2");
+        when(documentStorage.store(org.mockito.ArgumentMatchers.any(byte[].class))).thenReturn("4e20d468-b215-4fb1-b877-c035f43a84d2");
         when(kycRecordRepository.saveAndFlush(org.mockito.ArgumentMatchers.any(KycRecord.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         User user = userWithStatus(UserStatus.PENDING_KYC);
@@ -135,6 +147,63 @@ class KycServiceTest {
         assertEquals("4e20d468-b215-4fb1-b877-c035f43a84d2", recordCaptor.getValue().getStorageKey());
         assertEquals("application/pdf", recordCaptor.getValue().getContentType());
         assertEquals("**3456", response.getDocumentNumberMasked());
+
+        // la pièce est chiffrée avant d'arriver sur le disque, et se déchiffre à l'identique
+        var storedCaptor = org.mockito.ArgumentCaptor.forClass(byte[].class);
+        verify(documentStorage).store(storedCaptor.capture());
+        byte[] stored = storedCaptor.getValue();
+        assertFalse(new String(stored, java.nio.charset.StandardCharsets.ISO_8859_1).contains("%PDF"));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(file.getBytes(), crypto.decryptFile(stored));
+        // le numéro est chiffré en base, avec son empreinte
+        String storedNumber = recordCaptor.getValue().getDocumentNumber();
+        org.junit.jupiter.api.Assertions.assertTrue(storedNumber.startsWith("v1:"));
+        assertFalse(storedNumber.contains("123456"));
+        assertEquals("123456", crypto.decryptField(storedNumber));
+        assertEquals(crypto.documentFingerprint("PASSPORT", "123456"), recordCaptor.getValue().getDocumentNumberHash());
+    }
+
+    @Test
+    void uploadRefusesADocumentAlreadyVerifiedForAnotherCustomer() {
+        when(storageProperties.getMaxFileBytes()).thenReturn(10_000L);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "identity.pdf", "application/pdf", "%PDF-1.7 sample".getBytes()
+        );
+        User user = userWithStatus(UserStatus.PENDING_KYC);
+        String fingerprint = crypto.documentFingerprint("PASSPORT", "AB 12-34");
+        when(kycRecordRepository.existsByDocumentNumberHashAndVerificationStatusAndUserIdNot(
+                fingerprint, KycStatus.VERIFIED, user.getId())).thenReturn(true);
+
+        assertThrows(com.neobank.identityservice.exception.InvalidRequestException.class,
+                () -> kycService.submitDocument(user, DocumentType.PASSPORT, "ab1234", file));
+        verifyNoInteractions(documentStorage);
+    }
+
+    @Test
+    void adminDownloadReturnsTheDecryptedDocument() throws Exception {
+        KycRecord record = record(userWithStatus(UserStatus.PENDING_KYC), KycStatus.PENDING);
+        record.setStorageKey("4e20d468-b215-4fb1-b877-c035f43a84d2");
+        record.setContentType("application/pdf");
+        byte[] original = "%PDF-1.7 sample".getBytes();
+        when(kycRecordRepository.findById(record.getId())).thenReturn(Optional.of(record));
+        byte[] sealed = crypto.encryptFile(original);   // calculé avant le stub (crypto est un spy)
+        when(documentStorage.load(record.getStorageKey()))
+                .thenReturn(new org.springframework.core.io.ByteArrayResource(sealed));
+
+        var file = kycService.getDocumentFile(record.getId());
+
+        org.junit.jupiter.api.Assertions.assertArrayEquals(original, file.resource().getContentAsByteArray());
+        assertEquals("application/pdf", file.contentType());
+    }
+
+    @Test
+    void encryptedDocumentNumberIsMaskedAfterDecryption() {
+        User user = userWithStatus(UserStatus.PENDING_KYC);
+        KycRecord record = record(user, KycStatus.PENDING);
+        record.setDocumentType(DocumentType.NATIONAL_ID);
+        record.setDocumentNumber(crypto.encryptField("AB987654"));
+        when(kycRecordRepository.findByUserId(user.getId())).thenReturn(java.util.List.of(record));
+
+        assertEquals("****7654", kycService.getUserDocuments(user).get(0).getDocumentNumberMasked());
     }
 
     @Test
@@ -177,7 +246,7 @@ class KycServiceTest {
         MockMultipartFile file = new MockMultipartFile(
                 "file", "identity.pdf", "application/pdf", "%PDF-1.7 sample".getBytes()
         );
-        when(documentStorage.store(file.getBytes())).thenThrow(new java.io.IOException("storage unavailable"));
+        when(documentStorage.store(org.mockito.ArgumentMatchers.any(byte[].class))).thenThrow(new java.io.IOException("storage unavailable"));
 
         assertThrows(IllegalStateException.class,
                 () -> kycService.submitDocument(
@@ -193,7 +262,7 @@ class KycServiceTest {
                 "file", "identity.pdf", "application/pdf", "%PDF-1.7 sample".getBytes()
         );
         String storageKey = "4e20d468-b215-4fb1-b877-c035f43a84d2";
-        when(documentStorage.store(file.getBytes())).thenReturn(storageKey);
+        when(documentStorage.store(org.mockito.ArgumentMatchers.any(byte[].class))).thenReturn(storageKey);
         doThrow(new IllegalStateException("database failure"))
                 .when(kycRecordRepository).saveAndFlush(org.mockito.ArgumentMatchers.any(KycRecord.class));
 
