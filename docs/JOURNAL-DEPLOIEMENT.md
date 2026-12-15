@@ -37,6 +37,7 @@ Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fai
 23. [KYC obligatoire](#23-kyc-obligatoire)
 24. [Chiffrement des données KYC](#24-chiffrement-des-données-kyc)
 25. [Elastic IP et monitoring](#25-elastic-ip-et-monitoring)
+26. [Test IDOR](#26-test-idor)
 
 ---
 
@@ -751,3 +752,22 @@ Autres changements :
 - Alerte de test reçue par Alertmanager.
 - L'application répond toujours : site 200, API sans jeton 401, connexion invalide 401.
 - Mémoire du monitoring au repos : ~330 Mio.
+
+---
+
+## 26. Test IDOR
+
+**Question** : un client peut-il accéder aux données d'un autre en changeant un identifiant dans l'URL (IDOR) ?
+
+**Méthode** :
+1. Relecture des 26 routes qui prennent un identifiant dans leur chemin.
+2. Test en ligne, en HTTPS. Deux clients de test : A a un compte, un dépôt de 100, un virement vers B, un bénéficiaire et un coffre. B tente **27 accès ou actions** sur les données de A : comptes, soldes, historiques, grand livre, recherche par IBAN, tableau de bord, notifications, virements, SEPA avec le bénéficiaire de A, retrait, statut, routes internes, KYC, coffres, faux en-têtes `X-User-Id`/`X-User-Role`, réutilisation de la clé d'idempotence de A.
+3. Toutes les données de test sont supprimées ensuite : base, fichiers KYC, ledger, clés d'idempotence.
+
+**Résultat** : aucune donnée de A accessible à B. Un seul défaut, sans fuite :
+- **Tableau de bord** (`GET /api/dashboard/{compte de A}`) : Core Banking refusait bien (404). Mais le gateway répondait **200 « dégradé »**, avec `balance` et `transactions` à `null` et les notifications **de B**.
+- Un refus d'accès était ainsi présenté comme une panne.
+- **Corrigé** (commit `66f2fee`) : le 404 ou 403 de Core Banking est repris tel quel, sans aucune partie.
+- Ajout de 5 tests. Gateway : 153 tests OK. Trivy : 0 HIGH ou CRITICAL.
+
+**Après correction** (version `66f2fee`) : **27 contrôles sur 27 réussis.** B reçoit `404 Compte introuvable`, et A voit toujours son tableau de bord complet.
