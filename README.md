@@ -15,6 +15,9 @@ le tout en conteneurs Docker. Le client ne parle qu'au **gateway** (`http://loca
 Le contrat entre services (noms DNS, ports, JWT, routes, événements, format des erreurs) est dans
 **[`CONTRAT.md`](CONTRAT.md)**.
 
+La documentation technique complète (chaque service, gateway, web, mobile, CI, déploiement AWS) est dans
+**[`docs/DOCUMENTATION-TECHNIQUE.md`](docs/DOCUMENTATION-TECHNIQUE.md)**.
+
 ## Démarrer
 
 Prérequis : Docker avec Compose v2.
