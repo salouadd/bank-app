@@ -381,7 +381,7 @@ Délais maximum :
 - Core Banking : solde et 5 dernières opérations ;
 - Notification : notifications.
 
-Il renvoie `{accountId, balance, transactions, notifications, degraded[]}`. Si l'un des deux services ne répond pas, la réponse arrive quand même, avec le nom de la partie manquante dans `degraded`. C'est un exemple du motif « API composition ».
+Il renvoie `{accountId, balance, transactions, notifications, degraded[]}`. Si l'un des deux services ne répond pas, la réponse arrive quand même, avec le nom de la partie manquante dans `degraded`. En revanche, si Core Banking répond **404 ou 403** (compte inexistant ou appartenant à un autre client), le tableau de bord renvoie ce même code, **sans aucune partie** : un refus n'est jamais présenté comme une panne. Corrigé le 16/12/2026 après un test IDOR, où la réponse était un 200 « dégradé » (sans fuite de données, mais trompeur). C'est un exemple du motif « API composition ».
 
 ---
 

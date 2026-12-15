@@ -47,4 +47,28 @@ class DashboardAssemblyTests {
         assertThat(r.getStatusCode().value()).isEqualTo(503);
         assertThat(r.getBody()).contains("SERVICE_UNAVAILABLE").contains("traceId");
     }
+
+    @Test
+    void un404DeCoreBankingSurLeSoldeDonne404SansAucunePartie() {
+        var r = DashboardController.assemble(org.springframework.mock.web.server.MockServerWebExchange.from(
+                org.springframework.mock.http.server.reactive.MockServerHttpRequest.get("/api/dashboard/42").build()), "42", java.util.List.of(
+                new DashboardController.Part("balance", null, 404),
+                new DashboardController.Part("transactions", null, 404),
+                new DashboardController.Part("notifications", "[{\"id\":\"n1\"}]", 200)));
+
+        org.assertj.core.api.Assertions.assertThat(r.getStatusCode().value()).isEqualTo(404);
+        org.assertj.core.api.Assertions.assertThat(r.getBody()).doesNotContain("n1");
+    }
+
+    @Test
+    void un404SurLesNotificationsNeRefusePasLeCompte() {
+        var r = DashboardController.assemble(org.springframework.mock.web.server.MockServerWebExchange.from(
+                org.springframework.mock.http.server.reactive.MockServerHttpRequest.get("/api/dashboard/42").build()), "42", java.util.List.of(
+                new DashboardController.Part("balance", "{\"amount\":1}", 200),
+                new DashboardController.Part("transactions", "[]", 200),
+                new DashboardController.Part("notifications", null, 404)));
+
+        org.assertj.core.api.Assertions.assertThat(r.getStatusCode().value()).isEqualTo(200);
+        org.assertj.core.api.Assertions.assertThat(r.getBody()).contains("\"degraded\":[\"notifications\"]");
+    }
 }

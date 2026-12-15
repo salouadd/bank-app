@@ -179,7 +179,7 @@ Réponses des créations de virement : `201` avec l'ordre ; `404` compte source 
 | Méthode et chemin | Accès | Statut |
 |---|---|---|
 | `GET /healthz` | public | ✅ |
-| `GET /api/dashboard/{accountId}` → `{accountId, balance, transactions, notifications, degraded[]}` | propriétaire | ✅ (4, 5) |
+| `GET /api/dashboard/{accountId}` → `{accountId, balance, transactions, notifications, degraded[]}` ; **404** si le compte n'existe pas ou n'est pas à l'appelant (réponse de Core Banking reprise telle quelle, aucune partie renvoyée) | propriétaire | ✅ (4, 5) |
 
 ### 4.7 Bloqués au gateway pour tout le monde (403)
 

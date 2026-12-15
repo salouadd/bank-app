@@ -23,8 +23,11 @@ import reactor.core.publisher.Mono;
  *
  * - Les trois appels partent en parallèle, avec le JWT et les en-têtes d'identité de l'utilisateur : chaque
  *   service applique lui-même le contrôle de propriété (un utilisateur ne lit que ses comptes).
- * - Dégradation gracieuse : si une partie échoue, elle vaut null et son nom est listé dans "degraded" ;
- *   si les trois échouent, c'est un 503 comme pour une route normale.
+ * - Compte d'un autre client ou inexistant : Core Banking répond 404 (ou 403) au solde ou à l'historique, et le
+ *   tableau de bord renvoie le même code, sans aucune partie (comme GET /api/accounts/{id}). Un refus n'est
+ *   jamais présenté comme une panne.
+ * - Dégradation gracieuse : si une partie échoue (panne, délai, 5xx), elle vaut null et son nom est listé dans
+ *   "degraded" ; si les trois échouent, c'est un 503 comme pour une route normale.
  * - Le gateway ne lit pas le JSON des services : il l'emboîte tel quel (chaque partie est vérifiée comme objet
  *   ou tableau JSON avant insertion, sinon elle est considérée en échec).
  */
@@ -42,8 +45,14 @@ public class DashboardController {
         this.services = properties.services();
     }
 
-    /** Résultat d'une partie : JSON brut, ou null si indisponible. */
-    record Part(String name, String json) {
+    /** Parties qui portent sur le compte demandé : leur 404/403 décide de la réponse entière. */
+    private static final List<String> ACCOUNT_PARTS = List.of("balance", "transactions");
+
+    /** Résultat d'une partie : JSON brut (null si indisponible) et code HTTP du service (0 si aucune réponse). */
+    record Part(String name, String json, int status) {
+        Part(String name, String json) {
+            this(name, json, json == null ? 0 : 200);
+        }
     }
 
     @GetMapping(path = "/api/dashboard/{accountId}", produces = MediaType.APPLICATION_JSON_VALUE)
@@ -93,11 +102,16 @@ public class DashboardController {
                         h.remove("X-User-Role");
                     }
                 })
-                .retrieve()
-                .bodyToMono(String.class)
+                .exchangeToMono(response -> {
+                    int status = response.statusCode().value();
+                    if (!response.statusCode().is2xxSuccessful()) {
+                        return response.releaseBody().thenReturn(new Part(name, null, status));
+                    }
+                    return response.bodyToMono(String.class).defaultIfEmpty("")
+                            .map(body -> new Part(name, isJson(body) ? body.trim() : null, status));
+                })
                 .timeout(PART_TIMEOUT)
-                .map(body -> new Part(name, isJson(body) ? body.trim() : null))
-                .onErrorResume(e -> Mono.just(new Part(name, null)));
+                .onErrorResume(e -> Mono.just(new Part(name, null, 0)));
     }
 
     private static boolean hasText(String value) {
@@ -118,8 +132,21 @@ public class DashboardController {
                 .body(ErrorResponses.json(code, message, ErrorResponses.traceIdOf(exchange)));
     }
 
-    /** Construit la réponse : 200 (éventuellement dégradée) ou 503 si plus aucune partie n'est disponible. */
+    /**
+     * Construit la réponse : 404/403 si Core Banking refuse le compte, sinon 200 (éventuellement dégradée),
+     * ou 503 si plus aucune partie n'est disponible.
+     */
     static ResponseEntity<String> assemble(ServerWebExchange exchange, String accountId, List<Part> parts) {
+        for (Part part : parts) {
+            if (ACCOUNT_PARTS.contains(part.name()) && part.status() == 404) {
+                return error(exchange, 404, "NOT_FOUND", "Compte introuvable");
+            }
+        }
+        for (Part part : parts) {
+            if (ACCOUNT_PARTS.contains(part.name()) && part.status() == 403) {
+                return error(exchange, 403, "FORBIDDEN", "Accès refusé");
+            }
+        }
         List<String> degraded = new ArrayList<>();
         StringBuilder out = new StringBuilder("{\"accountId\":\"").append(accountId).append("\"");
         for (Part part : parts) {
