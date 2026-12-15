@@ -19,7 +19,7 @@ case "${1:-status}" in
       sleep 10
     done
     echo "Pas encore prête après 10 min. DNS -> ${DNS:-?}, IP serveur -> $IP"
-    [ "${DNS:-}" != "$IP" ] && echo "Le domaine ne pointe pas vers le serveur : mise à jour DuckDNS non installée ? (sudo bash /root/neobank-k8s/setup-duckdns.sh)"
+    [ "${DNS:-}" != "$IP" ] && echo "Le domaine pointe vers ${DNS:-?} au lieu de l'Elastic IP $IP : corriger l'adresse une fois sur duckdns.org"
     exit 1 ;;
   stop)
     aws ec2 stop-instances --instance-ids $I >/dev/null

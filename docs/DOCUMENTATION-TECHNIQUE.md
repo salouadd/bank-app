@@ -7,7 +7,7 @@
 > - [`docs/JOURNAL-DEPLOIEMENT.md`](JOURNAL-DEPLOIEMENT.md) : l'historique daté de chaque opération, avec les problèmes rencontrés.
 > - [`docs/securite/RAPPORT-VULNERABILITES.md`](securite/RAPPORT-VULNERABILITES.md) : le détail des failles corrigées.
 >
-> État décrit : décembre 2026, version déployée `dc628a8`. Adresse publique : **https://tadbir-bank.duckdns.org**.
+> État décrit : décembre 2026, version déployée `10452fe`. Adresse publique : **https://tadbir-bank.duckdns.org** (IP fixe 46.137.25.37).
 
 ---
 
@@ -27,7 +27,7 @@
 12. [L'application mobile Android](#12-lapplication-mobile-android)
 13. [Conteneurs et environnement local (Docker Compose)](#13-conteneurs-et-environnement-local-docker-compose)
 14. [Intégration continue DevSecOps (Jenkins)](#14-intégration-continue-devsecops-jenkins)
-15. [Déploiement sur AWS](#15-déploiement-sur-aws)
+15. [Déploiement sur AWS](#15-déploiement-sur-aws) (dont le [monitoring](#1511-le-monitoring--prometheus-alertmanager-grafana))
 16. [La sécurité, couche par couche](#16-la-sécurité-couche-par-couche)
 17. [Exploitation au quotidien](#17-exploitation-au-quotidien)
 18. [Limites connues et pistes](#18-limites-connues-et-pistes)
@@ -1128,7 +1128,8 @@ flowchart LR
         VOL[(EBS 20 Go chiffré<br/>/mnt/neobank-data)]
     end
     ECR -- rôle IAM de l'instance --> K3S
-    DNS[DuckDNS<br/>tadbir-bank.duckdns.org] -. IP mise à jour toutes les 10 min .-> EC2
+    EIP[Elastic IP fixe<br/>46.137.25.37] --- EC2
+    DNS[DuckDNS<br/>tadbir-bank.duckdns.org] -. pointe vers .-> EIP
     LE[Let's Encrypt] -. certificat .-> K3S
     Users[Utilisateurs] -- HTTPS 443 --> EC2
 ```
@@ -1141,7 +1142,8 @@ flowchart LR
 | **K3s** | Kubernetes complet mais léger, adapté à 8 Go de mémoire. Mêmes manifests que sur un vrai cluster. |
 | **Traefik** | intégré à K3s. ingress-nginx n'est plus maintenu depuis mars 2026. Gère Let's Encrypt seul. |
 | **SSM au lieu de SSH** | **aucun port d'administration ouvert**. L'accès passe par l'API AWS, quelle que soit l'IP de l'opérateur. |
-| **Pas d'Elastic IP** | une Elastic IP est facturée même serveur arrêté. Le DNS dynamique DuckDNS suit l'IP. |
+| **Elastic IP** (ajoutée le 15/12/2026) | l'adresse ne change plus au redémarrage : le domaine reste valide sans script de mise à jour. Coût : ~3,65 $/mois, même serveur arrêté. |
+| **Monitoring dans le cluster** | Prometheus, Alertmanager et Grafana légers (~350 Mio au total) plutôt qu'un service payant (CloudWatch, Grafana Cloud) |
 | **ECR + rôle IAM** | images privées. Le serveur les télécharge avec son rôle, sans mot de passe stocké. |
 
 ### 15.2 L'infrastructure en code : Terraform
@@ -1155,6 +1157,7 @@ Tout est décrit dans `infra/terraform/`, en trois couches indépendantes, chacu
 | Security group `neobank-app-host` | entrées **80 et 443 seulement**, depuis Internet. Aucun port 22, 6443 (API Kubernetes) ou 10250 (kubelet). |
 | Paire de clés ed25519 | utilisable à travers SSM |
 | Rôle IAM + profil d'instance | `AmazonSSMManagedInstanceCore` (agent SSM) + politique `neobank-ecr-pull-only` (lecture ECR seulement, aucun envoi) |
+| Elastic IP `46.137.25.37` | associée au serveur ; **`prevent_destroy`** : Terraform refuse de la libérer |
 | EC2 `i-0c8cdfd659693b01a` | **m7i-flex.large** (2 vCPU, 8 Gio), Ubuntu 24.04, eu-west-1a, disque de 30 Go gp3 **chiffré**, **IMDSv2 obligatoire avec 1 saut** : les pods ne peuvent pas lire les identifiants du rôle |
 | Script de premier démarrage | 4 Go de swap, mises à jour, Docker, AWS CLI |
 
@@ -1163,7 +1166,7 @@ Tout est décrit dans `infra/terraform/`, en trois couches indépendantes, chacu
 | Ressource | Détail |
 |---|---|
 | Volume EBS `neobank-data` | 20 Go gp3 **chiffré**, monté sur `/mnt/neobank-data`. **`prevent_destroy`** : Terraform refuse de le supprimer. Il survit à la recréation du serveur. |
-| Dépôts ECR `neobank/*` | **IMMUTABLE** (une étiquette = toujours la même image), scan à l'envoi, chiffrement AES256, nettoyage automatique (images sans étiquette supprimées après 7 jours, 10 versions gardées) |
+| Dépôts ECR `neobank/*` (dont `neobank/grafana`) | **IMMUTABLE** (une étiquette = toujours la même image), scan à l'envoi, chiffrement AES256, nettoyage automatique (images sans étiquette supprimées après 7 jours, 10 versions gardées) |
 
 **`budget/` : l'alerte de coûts**
 
@@ -1252,7 +1255,7 @@ sudo k3s kubectl -n neobank get secret neobank-secrets -o jsonpath='{.data.INITI
 
 | Élément | Fonctionnement |
 |---|---|
-| **DuckDNS** | domaine gratuit `tadbir-bank.duckdns.org`. `infra/duckdns/setup-duckdns.sh` installe sur le serveur un timer systemd qui, **au démarrage puis toutes les 10 min**, lit l'IP publique dans les métadonnées de l'instance (IMDSv2) et met à jour DuckDNS. Le token est saisi sans écho et stocké dans `/etc/duckdns/token` (root, 0600). |
+| **DuckDNS** | domaine gratuit `tadbir-bank.duckdns.org`, qui pointe vers l'Elastic IP (réglée une fois sur duckdns.org). Avant l'Elastic IP, `infra/duckdns/setup-duckdns.sh` installait sur le serveur un timer systemd qui, **au démarrage puis toutes les 10 min**, lit l'IP publique dans les métadonnées de l'instance (IMDSv2) et met à jour DuckDNS. Le token est saisi sans écho et stocké dans `/etc/duckdns/token` (root, 0600). |
 | **Let's Encrypt** | Traefik obtient et **renouvelle seul** le certificat, par le défi **HTTP-01** sur le port 80. Le certificat est stocké sur un volume persistant (`/data/acme.json`), pour ne pas en redemander un à chaque redémarrage. |
 | **TLS** | versions 1.2 et 1.3 acceptées, 1.1 refusée |
 | **HSTS** | Middleware Traefik `hsts` : 1 an, sous-domaines inclus |
@@ -1322,6 +1325,99 @@ gzip -dc neobank-AAAAMMJJ-HHMMSS.sql.gz | psql -U postgres -d postgres
 
 > Les fichiers KYC (volume `identity-uploads`) et les APK ne font pas partie de cette sauvegarde. Les fichiers KYC sont chiffrés ; sans les clés `neobank-kyc-keys`, ils sont illisibles. Sauvegarder les clés est donc indispensable.
 
+
+### 15.11 Le monitoring : Prometheus, Alertmanager, Grafana
+
+**Dossier** : `k8s/monitoring/`, namespace Kubernetes `monitoring`, déployé par `deploy.sh` avec le reste.
+
+```mermaid
+flowchart LR
+    subgraph neobank
+        S[6 services<br/>/actuator/prometheus]
+        GW[gateway<br/>:9090/metrics]
+    end
+    subgraph monitoring
+        P[(Prometheus<br/>15 j, 3 Go max)]
+        A[Alertmanager]
+        G[Grafana<br/>3 tableaux]
+        KSM[kube-state-metrics]
+        NE[node-exporter]
+    end
+    T[Traefik] --> P
+    K[kubelet / cAdvisor] --> P
+    S --> P
+    GW --> P
+    KSM --> P
+    NE --> P
+    P -- règles d'alerte --> A -- email --> Mail[(Boîte mail)]
+    G -- requêtes --> P
+    Admin[Admin, tunnel SSM] --> G
+```
+
+**Ce qui est collecté** (toutes les 30 s) :
+
+| Source | Métriques | Pourquoi |
+|---|---|---|
+| Les 6 services Spring Boot (`/actuator/prometheus`) et le gateway (`:9090/metrics`) | requêtes HTTP par route et code, temps de réponse, tas Java, threads, GC, connexions à la base (HikariCP) | santé et performance de l'application |
+| **cAdvisor** (dans le kubelet) | CPU, mémoire, OOM de chaque conteneur | repérer un service qui approche de sa limite mémoire |
+| **kube-state-metrics** | état des pods, redémarrages, déploiements, tâches de sauvegarde | savoir si Kubernetes arrive à faire tourner ce qui est demandé |
+| **node-exporter** | mémoire, CPU, charge, disques `/` et `/mnt/neobank-data` du serveur | anticiper la saturation du serveur ou du disque de données |
+| **Traefik** | trafic entrant par code, **date d'expiration du certificat** | vue depuis l'extérieur, renouvellement HTTPS |
+
+**Les 15 règles d'alerte** (`k8s/monitoring/config/rules.yml`) :
+
+| Groupe | Alerte | Déclenchement |
+|---|---|---|
+| Disponibilité | `ServiceInjoignable` | un service ne répond plus depuis 2 min |
+| | `PodRedemarreEnBoucle` | 3 redémarrages en 15 min |
+| | `PodPasPret` | pod en attente ou en échec depuis 10 min |
+| | `DeploiementIncomplet` | aucun exemplaire disponible depuis 10 min |
+| | `TauxErreurs5xx` | plus de 5 % de réponses 5xx pendant 10 min |
+| | `CertificatHttpsExpireBientot` | certificat valable moins de 14 jours |
+| Ressources | `ConteneurProcheLimiteMemoire` | plus de 90 % de la limite pendant 10 min |
+| | `ConteneurTueParManqueDeMemoire` | conteneur tué (OOMKilled) |
+| | `TasJavaSature` | tas Java rempli à plus de 90 % pendant 15 min |
+| | `MemoireServeurFaible` | moins de 10 % de mémoire disponible |
+| | `DisquePresquePlein` | moins de 15 % d'espace libre sur `/` ou le disque de données |
+| | `ProcesseurSature` | CPU à plus de 90 % pendant 15 min |
+| Sauvegardes | `SauvegardeEchouee` | une tâche `postgres-backup` a échoué |
+| | `PasDeSauvegardeRecente` | aucune sauvegarde réussie depuis 30 h |
+| Monitoring | `CibleMonitoringInjoignable` | un composant du monitoring ne répond plus |
+
+**Les tableaux de bord Grafana** :
+- **NeoBank : vue d'ensemble** (page d'accueil) : état des 7 services, alertes en cours, redémarrages, requêtes, erreurs 4xx/5xx, temps de réponse, mémoire et CPU par pod, tas Java, connexions à la base, serveur, disques, dernière sauvegarde, expiration du certificat, trafic entrant.
+- **JVM (Micrometer)** : détail d'un service Java (choisi en haut de la page).
+- **Node Exporter Full** : détail du serveur.
+
+**Sécurité du monitoring** :
+- **Grafana n'est pas exposé sur Internet** : pas d'Ingress. Son port (NodePort 30300) n'est pas ouvert dans le groupe de sécurité AWS. On y accède par un **tunnel SSM**, comme pour l'administration du serveur. Il demande en plus un mot de passe (Secret `grafana-admin`, généré sur le serveur). Inscription et accès anonyme désactivés, aucune donnée envoyée à Grafana Labs, aucun plugin téléchargé.
+- **Pare-feu interne** : dans `monitoring`, tout est refusé sauf Grafana → Prometheus → Alertmanager et Prometheus → exporters. Dans `neobank`, Prometheus n'atteint que les ports des services, jamais PostgreSQL, Kafka ni Redis. Vérifié : un pod de `neobank` ne peut pas joindre Prometheus.
+- **Droits Kubernetes** en lecture seule, limités aux objets utiles.
+- **Conteneurs** : non root, lecture seule, capacités retirées. Seul node-exporter lit le système de fichiers de l'hôte, en lecture seule. C'est pour lui que le namespace est au niveau « privileged » (les autres pods respectent « restricted »).
+- **Images** analysées par Trivy :
+  - Prometheus, node-exporter, kube-state-metrics : 0 vulnérabilité HIGH ou CRITICAL.
+  - Grafana : **reconstruit** (`k8s/monitoring/grafana/Dockerfile`, dépôt ECR `neobank/grafana`) avec les paquets Alpine à jour, qui corrige 9 HIGH (openssl, busybox). Restent 2 HIGH dans le code de Tempo (traçage), fonctionnalité non utilisée.
+  - Alertmanager : 1 HIGH dans `golang.org/x/net/html` (déni de service), sans correctif publié dans l'image. Service interne, joignable seulement par Prometheus et Grafana.
+
+**Mémoire mesurée** : Prometheus ~60 Mio, Grafana ~220 Mio, les trois autres ~15 Mio chacun.
+
+**Utilisation** :
+
+```bash
+# 1. Mot de passe de Grafana (dans une session SSM, s'affiche seulement dans votre terminal)
+sudo k3s kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.password}' | base64 -d; echo
+
+# 2. Tunnel depuis le poste (laisser ouvert), puis ouvrir http://localhost:3300 (utilisateur : admin)
+aws ssm start-session --target i-0c8cdfd659693b01a --document-name AWS-StartPortForwardingSession \
+  --parameters '{"portNumber":["30300"],"localPortNumber":["3300"]}'
+
+# 3. Recevoir les alertes par email (une fois, dans une session SSM)
+sudo bash /root/neobank-k8s/monitoring/set-alert-email.sh   # adresse, serveur SMTP, mot de passe d'application
+sudo bash /root/neobank-k8s/monitoring/test-alert.sh        # email de test
+```
+
+Sans l'étape 3, les alertes restent visibles dans Grafana (source « alertmanager ») mais ne partent pas par email. Avec Gmail, il faut un **mot de passe d'application** (validation en deux étapes activée), jamais le mot de passe du compte.
+
 ---
 
 ## 16. La sécurité, couche par couche
@@ -1341,6 +1437,7 @@ gzip -dc neobank-AAAAMMJJ-HHMMSS.sql.gz | psql -U postgres -d postgres
 | **Distribution mobile** | APK signé par une clé de confiance (apksig), pas de debug, SHA-256 vérifié par l'application |
 | **Chaîne de livraison** | Gitleaks, Semgrep, Trivy (dépendances et images), ZAP ; images immuables étiquetées par commit |
 | **Secrets** | jamais dans Git ; générés sur le serveur ; saisis sans écho |
+| **Supervision** | Prometheus + 15 règles d'alerte (pannes, redémarrages, mémoire, disque, 5xx, certificat, sauvegardes) ; Grafana sans accès Internet ; alertes par email |
 | **Coûts** | alerte budgétaire à 20 USD par mois |
 
 ---
@@ -1363,7 +1460,7 @@ infra/app-host.sh start    # démarre, attend que l'application réponde
 infra/app-host.sh stop     # arrête (on ne paie plus le calcul, seulement les disques ~4 $/mois)
 ```
 
-Au démarrage, la nouvelle IP est envoyée à DuckDNS dans les 10 minutes. Toutes les données sont conservées sur le volume EBS.
+L'IP reste **46.137.25.37** (Elastic IP) : rien à mettre à jour. Toutes les données sont conservées sur le volume EBS, y compris l'historique du monitoring.
 
 ### 17.3 Se connecter au serveur
 
@@ -1398,8 +1495,9 @@ sudo k3s kubectl -n neobank logs deploy/identity-service --tail=50
 | Élément | Serveur allumé | Serveur arrêté |
 |---|---|---|
 | EC2 m7i-flex.large | à l'heure | 0 |
-| IPv4 publique | ~0,005 $/h | 0 |
+| Elastic IP | ~0,005 $/h | ~0,005 $/h (~3,65 $/mois) |
 | Disques (30 + 20 Go) | ~4 $/mois | ~4 $/mois |
+| **Total serveur arrêté** | | **~7,6 $/mois** |
 | ECR | quelques centimes par Go | idem |
 
 Une alerte email part à 50 % et à 100 % du budget de 20 $.
@@ -1414,7 +1512,8 @@ Une alerte email part à 50 % et à 100 % du budget de 20 $.
 | Change de devises | non géré (`409 CURRENCY_MISMATCH`) | service de change, ou contrôle préalable dans le formulaire |
 | Kafka sans *outbox* | une notification peut être perdue si Kafka est en panne | motif *transactional outbox* |
 | Statut KYC dans le JWT | pris en compte à la reconnexion (15 min au plus) | jetons plus courts, ou vérification en ligne |
-| Un seul serveur | pas de haute disponibilité | plusieurs nœuds K3s, ou EKS |
+| Un seul serveur | pas de haute disponibilité ; pas de load balancer (inutile avec un seul nœud) | plusieurs nœuds K3s derrière un NLB, ou EKS |
+| Monitoring | pas de métriques PostgreSQL ni Kafka ; pas de trafic réseau de l'hôte ; pas de traces distribuées | postgres-exporter, kafka-exporter, OpenTelemetry |
 | Sauvegardes | base seulement, sur le même volume, avec une copie manuelle sur le poste | copie automatique chiffrée vers S3, incluant les fichiers KYC |
 | Identifiants AWS | compte root utilisé | utilisateur IAM dédié avec droits minimaux |
 | Ouverture de compte | manuelle par l'administrateur | ouverture automatique après validation du KYC |

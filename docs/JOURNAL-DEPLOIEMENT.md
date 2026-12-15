@@ -36,6 +36,7 @@ Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fai
 22. [HTTPS et nom de domaine](#22-https-et-nom-de-domaine)
 23. [KYC obligatoire](#23-kyc-obligatoire)
 24. [Chiffrement des données KYC](#24-chiffrement-des-données-kyc)
+25. [Elastic IP et monitoring](#25-elastic-ip-et-monitoring)
 
 ---
 
@@ -692,3 +693,61 @@ GCM authentifie les données : un fichier modifié ou une mauvaise clé fait éc
 **À retenir :**
 - **Sauvegarder les clés `neobank-kyc-keys` hors du serveur** (gestionnaire de mots de passe). Sans elles, les pièces sont définitivement illisibles.
 - Les sauvegardes de la base faites **avant** le 15/12/2026 à 00:47 contiennent encore les numéros en clair. Elles disparaissent d'elles-mêmes après 7 jours.
+
+---
+
+## 25. Elastic IP et monitoring
+
+**Question de départ** : y avait-il un load balancer et un monitoring des pods ? **Non.**
+- Pas de load balancer AWS : avec un seul serveur et un exemplaire par service, il coûterait ~16 à 20 $/mois sans rien apporter. Traefik (reverse proxy) et les Services Kubernetes suffisent.
+- Le monitoring se limitait aux sondes Kubernetes et à `kubectl top`, sans historique ni alertes.
+
+### 25.1 Elastic IP (15/12/2026)
+
+| Élément | Détail |
+|---|---|
+| Terraform stage1 | `aws_eip.app_host` (**46.137.25.37**, `prevent_destroy`) + association au serveur. Plan : 2 ajouts, aucune autre modification. Plan suivant : aucun écart. |
+| Pourquoi maintenant | Le script de mise à jour DuckDNS n'avait jamais été installé : à chaque redémarrage, le domaine pointait vers l'ancienne IP. |
+| Coût | ~3,65 $/mois, **même serveur arrêté**. Total à l'arrêt : ~7,6 $/mois. |
+| À faire une fois | Sur duckdns.org, régler `tadbir-bank` sur 46.137.25.37. Le script `setup-duckdns.sh` devient inutile. |
+
+### 25.2 Monitoring
+
+Détail complet : `docs/DOCUMENTATION-TECHNIQUE.md` §15.11.
+
+| Composant | Version | Rôle |
+|---|---|---|
+| Prometheus | v3.17.0 | collecte toutes les 30 s ; 15 jours, 3 Go maximum ; 15 règles d'alerte |
+| Alertmanager | v0.35.1 | envoi des alertes par email (`set-alert-email.sh`) |
+| Grafana | 13.4.0, reconstruit (`neobank/grafana:13.4.0-1`) | 3 tableaux (vue d'ensemble NeoBank, JVM, serveur), accès par tunnel SSM uniquement |
+| kube-state-metrics | v2.21.0 | état des objets Kubernetes |
+| node-exporter | v1.13.1 | mémoire, CPU, disques du serveur |
+
+Autres changements :
+- dépôt ECR `neobank/grafana` (Terraform stage2) ;
+- port 9090 des métriques du gateway exposé dans le cluster ;
+- NetworkPolicy `allow-prometheus-scrape` ;
+- `deploy.sh` déploie aussi le monitoring.
+
+**Problèmes rencontrés :**
+1. **Grafana officiel** : Trivy trouvait 9 HIGH dans ses paquets Alpine. L'image a été reconstruite avec `apk upgrade`.
+2. **Alertmanager en échec au démarrage** (« permission denied ») : le Secret de configuration est lisible seulement par son groupe, et le pod n'avait pas de `fsGroup`. Corrigé.
+3. **Panneau Traefik vide** : la métrique n'existe qu'après une première requête. Le panneau utilise maintenant le compteur des points d'entrée.
+4. **Disques** : node-exporter listait aussi `/etc/hosts`, `/etc/hostname` et `/etc/resolv.conf` de son conteneur. Ils sont exclus.
+5. **Taille du déploiement** : avec les tableaux de bord, l'archive envoyée par SSM passe de 12 à 60 Ko. SSM l'accepte (vérifié par un envoi de test). L'application du monitoring se fait côté serveur (`--server-side`), car le tableau Node Exporter Full dépasse la taille d'annotation d'un `apply` classique.
+
+**Vérifications :**
+- Prometheus :
+  - **14 cibles sur 14 « up »** : 6 services, gateway, Traefik, cAdvisor, kube-state-metrics, node-exporter, Prometheus, Alertmanager ;
+  - **15 règles, 0 en erreur**, 0 alerte active.
+- Grafana :
+  - 3 tableaux et 2 sources de données ;
+  - toutes les requêtes du tableau NeoBank renvoient des données, sauf 4xx/5xx (aucune erreur depuis le redémarrage) ;
+  - les 3 tableaux ont été affichés dans Chromium à travers le tunnel SSM, sans erreur de panneau (captures vérifiées) ;
+  - un compte de vérification temporaire a été créé, puis supprimé ;
+  - 401 sans mot de passe ou avec un mauvais mot de passe ;
+  - port 30300 fermé depuis Internet.
+- Pare-feu : un pod de `neobank` ne joint pas Prometheus, et le port 9090 du serveur est fermé depuis Internet.
+- Alerte de test reçue par Alertmanager.
+- L'application répond toujours : site 200, API sans jeton 401, connexion invalide 401.
+- Mémoire du monitoring au repos : ~330 Mio.
