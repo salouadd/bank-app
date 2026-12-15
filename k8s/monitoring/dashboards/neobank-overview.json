@@ -856,7 +856,7 @@
   {
    "id": 17,
    "type": "timeseries",
-   "title": "Trafic entrant (Traefik) par code HTTP",
+   "title": "Trafic entrant (Traefik) par port et code HTTP",
    "datasource": {
     "type": "prometheus",
     "uid": "prometheus"
@@ -874,8 +874,8 @@
       "uid": "prometheus"
      },
      "refId": "A",
-     "expr": "sum by (code) (rate(traefik_service_requests_total[5m]))",
-     "legendFormat": "{{code}}"
+     "expr": "sum by (entrypoint, code) (rate(traefik_entrypoint_requests_total[5m]))",
+     "legendFormat": "{{entrypoint}} {{code}}"
     }
    ],
    "fieldConfig": {
