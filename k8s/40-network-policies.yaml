@@ -167,3 +167,18 @@ spec:
         - podSelector: {matchLabels: {app: api-gateway}}
       ports:
         - {protocol: TCP, port: 6379}
+---
+# Monitoring : Prometheus (namespace monitoring) lit /actuator/prometheus des services et /metrics du gateway (9090).
+# Ports métiers seulement : ni PostgreSQL, ni Kafka, ni Redis.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prometheus-scrape
+spec:
+  podSelector: {matchLabels: {tier: backend}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitoring}}
+          podSelector: {matchLabels: {app: prometheus}}
+      ports: [{port: 8081}, {port: 8082}, {port: 8083}, {port: 8084}, {port: 8086}, {port: 8087}, {port: 9090}]

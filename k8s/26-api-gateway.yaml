@@ -22,7 +22,7 @@ spec:
       containers:
         - name: api-gateway
           image: neobank/api-gateway
-          ports: [{containerPort: 8080, name: http}]
+          ports: [{containerPort: 8080, name: http}, {containerPort: 9090, name: metrics}]   # 9090 : métriques, réseau interne
           env:
             - {name: LOGGING_STRUCTURED_FORMAT_CONSOLE, value: ecs}
             - {name: JWKS_URI, value: "http://identity-service:8081/.well-known/jwks.json"}
@@ -70,4 +70,4 @@ metadata:
   name: api-gateway
 spec:
   selector: {app: api-gateway}
-  ports: [{name: http, port: 8080, targetPort: http}]
+  ports: [{name: http, port: 8080, targetPort: http}, {name: metrics, port: 9090, targetPort: metrics}]

@@ -3,8 +3,8 @@ output "instance_id" {
 }
 
 output "public_ip" {
-  description = "IP publique (non fixe : l'Elastic IP arrive au Stage 2)"
-  value       = aws_instance.app_host.public_ip
+  description = "IP publique fixe (Elastic IP) : à indiquer une fois sur duckdns.org"
+  value       = aws_eip.app_host.public_ip
 }
 
 output "availability_zone" {

@@ -1,0 +1,28 @@
+# Monitoring : appliqué par deploy.sh avec « kubectl apply --server-side -k monitoring »
+# (côté serveur : le tableau Node Exporter Full dépasse la taille d'annotation d'un apply classique).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - 00-namespace.yaml
+  - 10-prometheus-rbac.yaml
+  - 12-prometheus.yaml
+  - 13-alertmanager.yaml
+  - 14-grafana.yaml
+  - 15-kube-state-metrics.yaml
+  - 16-node-exporter.yaml
+  - 40-network-policies.yaml
+configMapGenerator:
+  # Nom suffixé d'une empreinte : une modification relance automatiquement le pod concerné
+  - name: prometheus-config
+    files: [config/prometheus.yml, config/rules.yml]
+  - name: grafana-datasources
+    files: [grafana/datasources.yaml]
+  - name: grafana-dashboard-providers
+    files: [grafana/dashboard-providers.yaml]
+  - name: grafana-dashboards
+    files: [dashboards/neobank-overview.json, dashboards/node-exporter.json, dashboards/jvm-micrometer.json]
+images:
+  - name: neobank/grafana
+    newName: ECR_REGISTRY/neobank/grafana
+    newTag: 13.4.0-1

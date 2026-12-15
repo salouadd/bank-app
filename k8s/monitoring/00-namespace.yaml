@@ -1,0 +1,12 @@
+# Monitoring de NeoBank : Prometheus (métriques + règles d'alerte), Alertmanager (envoi des alertes),
+# Grafana (tableaux de bord), kube-state-metrics (état des objets Kubernetes), node-exporter (serveur).
+# Niveau "privileged" imposé UNIQUEMENT parce que node-exporter lit /proc, /sys et / de l'hôte (volumes hostPath,
+# en lecture seule). Tous les autres pods respectent le niveau "restricted" (signalé en avertissement).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: monitoring
+  labels:
+    pod-security.kubernetes.io/enforce: privileged
+    pod-security.kubernetes.io/warn: restricted
+    pod-security.kubernetes.io/audit: restricted
