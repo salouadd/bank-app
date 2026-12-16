@@ -39,6 +39,7 @@ Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fai
 25. [Elastic IP et monitoring](#25-elastic-ip-et-monitoring)
 26. [Test IDOR](#26-test-idor)
 27. [Écran admin : statut réel des comptes](#27-écran-admin--statut-réel-des-comptes)
+28. [CI mobile avec GitHub Actions](#28-ci-mobile-avec-github-actions)
 
 ---
 
@@ -794,3 +795,45 @@ Autres changements :
 - BLOCKED gèle le compte : aucune entrée ni sortie d'argent, mais le client le voit encore. C'est réversible.
 - CLOSED est définitif et exige un solde nul.
 - Pour empêcher la connexion du client, il faut suspendre son compte utilisateur (Admin → Utilisateurs).
+
+---
+
+## 28. CI mobile avec GitHub Actions
+
+**Choix** :
+- **Jenkins reste la CI du backend.**
+- L'application Android passe par **GitHub Actions** (`.github/workflows/mobile-ci.yml`). Les serveurs Jenkins (t4g.micro, 1 Go) ne peuvent pas compiler Android, alors que les machines GitHub ont le SDK Android et sont gratuites dans la limite des minutes incluses.
+- Le workflow ne se lance que si `mobile/**` (ou le workflow lui-même) change.
+
+**Étapes** (chaque étape bloque si elle échoue) :
+
+| Job | Étape | Outil |
+|---|---|---|
+| Secrets et SAST | Recherche de secrets dans `mobile/` | Gitleaks v8.30.1 |
+| | Analyse statique Kotlin et secrets | Semgrep 1.189.0 (`p/kotlin`, `p/secrets`) |
+| Tests, lint et dépendances | Tests unitaires | Gradle `testDebugUnitTest` |
+| | Android Lint, debug **et release** (configuration livrée) | `lintDebug lintRelease` |
+| | Vulnérabilités HIGH/CRITICAL corrigeables des dépendances **embarquées dans l'APK** | `gradle.lockfile` de `releaseRuntimeClasspath` + Trivy 0.77.0 |
+
+Les rapports de tests et de lint sont conservés 14 jours. **Aucun APK n'est produit :** l'APK release est compilé et signé dans Android Studio, la clé ne quitte jamais le poste et n'est jamais confiée à GitHub. L'admin publie l'APK depuis son panneau.
+
+**Sécurité du workflow** :
+- droits `contents: read`, sans aucun secret ;
+- actions figées par empreinte SHA ;
+- `persist-credentials: false` ;
+- aucun `pull_request_target` ;
+- images Docker en version fixe.
+
+Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour des actions et des dépendances Gradle.
+
+**Vérifié en local** (conteneur Android SDK 35, mêmes commandes) :
+- 7 tests OK ;
+- lint debug et release sans erreur (26 avertissements) ;
+- Gitleaks : aucun secret ;
+- Semgrep : 0 résultat ;
+- Trivy : 0 HIGH/CRITICAL sur les 140 dépendances embarquées ;
+- actionlint : 0 erreur.
+
+Trivy sur **toutes** les configurations signale Netty (CVE-2026-75595, etc.). Netty n'est utilisé que par la plateforme de test interne d'Android (`_internal-unified-test-platform-*`) : il n'est pas dans l'APK, c'est pourquoi l'analyse se limite à `releaseRuntimeClasspath`.
+
+`mobile/gradlew` est maintenant exécutable dans git (mode 755).
