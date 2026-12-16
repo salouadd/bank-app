@@ -837,3 +837,11 @@ Dependabot (`.github/dependabot.yml`) propose chaque semaine les mises à jour d
 Trivy sur **toutes** les configurations signale Netty (CVE-2026-75595, etc.). Netty n'est utilisé que par la plateforme de test interne d'Android (`_internal-unified-test-platform-*`) : il n'est pas dans l'APK, c'est pourquoi l'analyse se limite à `releaseRuntimeClasspath`.
 
 `mobile/gradlew` est maintenant exécutable dans git (mode 755).
+
+**Premier passage sur GitHub : échec, puis correction.**
+- Erreur : « Plugin `com.google.dagger.hilt.android` 2.52 was not found ». Le même commit compile en local avec un cache Gradle vide, depuis Maven Central.
+- Cause probable : Maven Central limite les machines partagées de GitHub (comme les refus 429 déjà rencontrés avec Jenkins).
+- Correction (CI uniquement, le build local ne change pas) :
+  - `.github/gradle/ci-mirror.init.gradle` fait d'abord passer Gradle par le **miroir officiel de Maven Central chez Google** (`maven-central.storage-download.googleapis.com`). Les dépôts du projet restent en secours.
+  - Une étape « Téléchargement des dépendances » fait jusqu'à **3 essais** et, en cas d'échec final, affiche le détail (`--info`).
+- Vérifié en local avec un cache vide : 289 téléchargements par le miroir, 0 par Maven Central ; tests et lint OK.

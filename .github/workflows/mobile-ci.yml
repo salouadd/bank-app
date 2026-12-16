@@ -10,10 +10,12 @@ on:
     paths:
       - "mobile/**"
       - ".github/workflows/mobile-ci.yml"
+      - ".github/gradle/**"
   pull_request:
     paths:
       - "mobile/**"
       - ".github/workflows/mobile-ci.yml"
+      - ".github/gradle/**"
   workflow_dispatch:
 
 # Droits minimaux : lecture du dépôt seulement (aucun secret utilisé par ce workflow)
@@ -71,6 +73,23 @@ jobs:
             mobile/*.gradle.kts
             mobile/gradle/libs.versions.toml
             mobile/gradle/wrapper/gradle-wrapper.properties
+
+      # Toutes les commandes Gradle passent d'abord par le miroir Google de Maven Central (voir le script)
+      - name: Miroir Maven Central
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp "$GITHUB_WORKSPACE/.github/gradle/ci-mirror.init.gradle" ~/.gradle/init.d/
+
+      # Premier appel : télécharge plugins et dépendances. Jusqu'à 3 essais si le réseau flanche.
+      - name: Téléchargement des dépendances
+        run: |
+          for essai in 1 2 3; do
+            bash ./gradlew --no-daemon dependencies --configuration releaseRuntimeClasspath > /dev/null && exit 0
+            echo "::warning::Échec du téléchargement (essai $essai/3), nouvel essai dans 20 s"
+            sleep 20
+          done
+          bash ./gradlew --no-daemon --info dependencies --configuration releaseRuntimeClasspath | tail -60
+          exit 1
 
       - name: Tests unitaires
         run: bash ./gradlew --no-daemon testDebugUnitTest
