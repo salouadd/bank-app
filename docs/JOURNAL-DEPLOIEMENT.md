@@ -38,6 +38,7 @@ Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fai
 24. [Chiffrement des données KYC](#24-chiffrement-des-données-kyc)
 25. [Elastic IP et monitoring](#25-elastic-ip-et-monitoring)
 26. [Test IDOR](#26-test-idor)
+27. [Écran admin : statut réel des comptes](#27-écran-admin--statut-réel-des-comptes)
 
 ---
 
@@ -771,3 +772,25 @@ Autres changements :
 - Ajout de 5 tests. Gateway : 153 tests OK. Trivy : 0 HIGH ou CRITICAL.
 
 **Après correction** (version `66f2fee`) : **27 contrôles sur 27 réussis.** B reçoit `404 Compte introuvable`, et A voit toujours son tableau de bord complet.
+
+---
+
+## 27. Écran admin : statut réel des comptes
+
+**Constat** : un compte « fermé » par l'admin restait utilisable par le client.
+
+**Cause** : la clôture avait été **refusée** par Core Banking (409), parce que le solde n'était pas à 0. Le compte était donc resté **ACTIVE**. Le menu continuait pourtant d'afficher « CLOSED » (le choix de l'admin), avec un message générique de conflit.
+
+**Correction** (commit `0c49314`, frontend seulement) :
+- badge du statut réel ;
+- CLOSED grisé si le solde n'est pas à 0 ;
+- message explicite et retour au vrai statut en cas de refus ;
+- dépôts et retraits masqués sur un compte non actif ;
+- compte clôturé figé.
+
+**Vérification** : 70 tests frontend OK (dont 5 nouveaux), ainsi que tsc, lint et build ; Trivy 0 HIGH ou CRITICAL. Version `0c49314` déployée : le code servi contient le nouvel écran, le site répond 200 et l'API sans jeton 401.
+
+**Rappel** :
+- BLOCKED gèle le compte : aucune entrée ni sortie d'argent, mais le client le voit encore. C'est réversible.
+- CLOSED est définitif et exige un solde nul.
+- Pour empêcher la connexion du client, il faut suspendre son compte utilisateur (Admin → Utilisateurs).
