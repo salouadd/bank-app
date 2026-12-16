@@ -1,0 +1,44 @@
+# Pare-feu interne du namespace monitoring : tout refusé, puis les seuls flux nécessaires.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny-ingress, namespace: monitoring}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Grafana : joignable sur son NodePort. Depuis Internet, le groupe de sécurité AWS bloque 30300 :
+# seul le tunnel SSM (depuis le serveur lui-même) y arrive. Grafana demande de toute façon un mot de passe.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-grafana, namespace: monitoring}
+spec:
+  podSelector: {matchLabels: {app: grafana}}
+  policyTypes: [Ingress]
+  ingress: [{ports: [{port: 3000}]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-grafana-to-prometheus, namespace: monitoring}
+spec:
+  podSelector: {matchLabels: {app: prometheus}}
+  policyTypes: [Ingress]
+  ingress: [{from: [{podSelector: {matchLabels: {app: grafana}}}], ports: [{port: 9090}]}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-to-alertmanager, namespace: monitoring}
+spec:
+  podSelector: {matchLabels: {app: alertmanager}}
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{podSelector: {matchLabels: {app: prometheus}}}, {podSelector: {matchLabels: {app: grafana}}}]
+      ports: [{port: 9093}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: allow-prometheus-to-exporters, namespace: monitoring}
+spec:
+  podSelector:
+    matchExpressions: [{key: app, operator: In, values: [kube-state-metrics, node-exporter]}]
+  policyTypes: [Ingress]
+  ingress: [{from: [{podSelector: {matchLabels: {app: prometheus}}}]}]

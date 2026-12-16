@@ -1,0 +1,63 @@
+# Configuration de Prometheus (montée par kustomize : configMapGenerator prometheus-config)
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+  external_labels: {cluster: neobank}
+
+alerting:
+  alertmanagers:
+    - static_configs: [{targets: ["alertmanager:9093"]}]
+
+rule_files: [/etc/prometheus/rules.yml]
+
+scrape_configs:
+  # Les 6 services Spring Boot : /actuator/prometheus, sur le réseau interne seulement (jamais routé par le gateway)
+  - job_name: neobank
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - {targets: ["identity-service.neobank:8081"],        labels: {service: identity-service,        application: identity-service}}
+      - {targets: ["core-banking-service.neobank:8082"],    labels: {service: core-banking-service,    application: core-banking-service}}
+      - {targets: ["payment-service.neobank:8083"],         labels: {service: payment-service,         application: payment-service}}
+      - {targets: ["notification-service.neobank:8084"],    labels: {service: notification-service,    application: notification-service}}
+      - {targets: ["financial-coach-service.neobank:8086"], labels: {service: financial-coach-service, application: financial-coach-service}}
+      - {targets: ["release-service.neobank:8087"],         labels: {service: release-service,         application: release-service}}
+  # Le gateway publie ses métriques sur un port interne séparé (9090), jamais sur 8080
+  - job_name: neobank-gateway
+    metrics_path: /metrics
+    static_configs:
+      - {targets: ["api-gateway.neobank:9090"], labels: {service: api-gateway, application: api-gateway}}
+
+  # Traefik : trafic entrant et date d'expiration du certificat HTTPS
+  - job_name: traefik
+    kubernetes_sd_configs: [{role: pod, namespaces: {names: [kube-system]}}]
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name], regex: traefik, action: keep}
+      - {source_labels: [__meta_kubernetes_pod_ip], target_label: __address__, replacement: "$1:9100"}
+      - {target_label: service, replacement: traefik}
+
+  # État des objets Kubernetes : pods, redémarrages, déploiements, tâches de sauvegarde
+  - job_name: kube-state-metrics
+    static_configs: [{targets: ["kube-state-metrics:8080"]}]
+
+  # Le serveur : mémoire, CPU, disques (dont le volume de données /mnt/neobank-data)
+  - job_name: node
+    static_configs: [{targets: ["node-exporter:9100"]}]
+
+  # Consommation de chaque conteneur (cAdvisor, via le kubelet). Le certificat du kubelet est signé par l'autorité
+  # interne de K3s, différente de celle des comptes de service : vérification TLS désactivée sur ce seul flux local.
+  - job_name: cadvisor
+    scheme: https
+    metrics_path: /metrics/cadvisor
+    authorization: {credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token}
+    tls_config: {insecure_skip_verify: true}
+    kubernetes_sd_configs: [{role: node}]
+    relabel_configs:
+      - {source_labels: [__meta_kubernetes_node_address_InternalIP], target_label: __address__, replacement: "$1:10250"}
+    metric_relabel_configs:
+      # On ne garde que l'utile (CPU, mémoire, réseau) : moins de mémoire pour Prometheus
+      - {source_labels: [__name__], regex: "container_(cpu_usage_seconds_total|memory_working_set_bytes|network_(receive|transmit)_bytes_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total|oom_events_total)", action: keep}
+
+  - job_name: prometheus
+    static_configs: [{targets: ["localhost:9090"]}]
+  - job_name: alertmanager
+    static_configs: [{targets: ["alertmanager:9093"]}]

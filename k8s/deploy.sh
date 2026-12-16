@@ -26,14 +26,21 @@ cmds = [
   "set -e",
   "rm -rf /root/neobank-k8s && mkdir -p /root/neobank-k8s && cd /root/neobank-k8s",
   f"echo {bundle} | base64 -d | tar -xzf -",
-  f"sed -i 's|ECR_REGISTRY|{registry}|; s|IMAGE_TAG|{tag}|' kustomization.yaml",
+  f"sed -i 's|ECR_REGISTRY|{registry}|; s|IMAGE_TAG|{tag}|' kustomization.yaml monitoring/kustomization.yaml",
   "k3s kubectl apply -f cluster/traefik-config.yaml",
   "bash create-secrets.sh",
   "k3s kubectl apply -k .",
   "for d in postgres redis kafka identity-service core-banking-service payment-service notification-service "
   "financial-coach-service release-service api-gateway frontend; do "
   "k3s kubectl -n neobank rollout status deployment/$d --timeout=600s; done",
+  # Monitoring (Prometheus, Alertmanager, Grafana) : apply côté serveur, à cause de la taille des tableaux de bord
+  "bash monitoring/create-secrets.sh",
+  "k3s kubectl apply --server-side --force-conflicts -k monitoring",
+  "for d in prometheus alertmanager grafana kube-state-metrics; do "
+  "k3s kubectl -n monitoring rollout status deployment/$d --timeout=300s; done",
+  "k3s kubectl -n monitoring rollout status daemonset/node-exporter --timeout=120s",
   "k3s kubectl -n neobank get pods -o wide",
+  "k3s kubectl -n monitoring get pods -o wide",
 ]
 print(json.dumps({"commands": cmds, "executionTimeout": ["1800"]}))
 PY

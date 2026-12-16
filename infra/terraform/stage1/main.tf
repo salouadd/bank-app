@@ -160,3 +160,23 @@ resource "aws_instance" "app_host" {
     ignore_changes = [ami]
   }
 }
+
+# IP publique fixe : le domaine tadbir-bank.duckdns.org pointe toujours vers la même adresse, même après un arrêt.
+# Coût : ~3,65 $/mois, facturés aussi quand le serveur est arrêté (contrepartie acceptée le 15/12/2026).
+resource "aws_eip" "app_host" {
+  domain = "vpc"
+
+  tags = {
+    Name = "neobank-app-host"
+  }
+
+  lifecycle {
+    # Perdre cette adresse casserait le DNS : Terraform refuse de la supprimer
+    prevent_destroy = true
+  }
+}
+
+resource "aws_eip_association" "app_host" {
+  allocation_id = aws_eip.app_host.id
+  instance_id   = aws_instance.app_host.id
+}

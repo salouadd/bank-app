@@ -1,0 +1,124 @@
+# CI de l'application mobile Android (Tadbir). Le backend reste sur Jenkins (voir Jenkinsfile).
+#
+# Ce workflow ne produit AUCUN APK : il vérifie le code (tests, lint, sécurité).
+# L'APK release est compilé et signé sur le poste du développeur (Android Studio) : la clé de signature
+# ne quitte jamais ce poste et n'est jamais confiée à GitHub. L'admin le publie depuis son panneau.
+name: Mobile CI
+
+on:
+  push:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile-ci.yml"
+      - ".github/gradle/**"
+  pull_request:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile-ci.yml"
+      - ".github/gradle/**"
+  workflow_dispatch:
+
+# Droits minimaux : lecture du dépôt seulement (aucun secret utilisé par ce workflow)
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
+  SEMGREP_IMAGE: semgrep/semgrep:1.189.0
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+
+jobs:
+  securite:
+    name: Secrets et SAST
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Secrets (Gitleaks)
+        run: |
+          docker run --rm -v "$PWD/mobile:/mobile:ro" "$GITLEAKS_IMAGE" \
+            dir /mobile --no-banner --redact --exit-code 1
+
+      - name: SAST Kotlin (Semgrep)
+        run: |
+          docker run --rm -v "$PWD/mobile:/src:ro" -w /src "$SEMGREP_IMAGE" \
+            semgrep scan --config=p/kotlin --config=p/secrets \
+            --exclude=build --metrics=off --error
+
+  android:
+    name: Tests, lint et dépendances
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            mobile/*.gradle.kts
+            mobile/gradle/libs.versions.toml
+            mobile/gradle/wrapper/gradle-wrapper.properties
+
+      # Toutes les commandes Gradle passent d'abord par le miroir Google de Maven Central (voir le script)
+      - name: Miroir Maven Central
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cp "$GITHUB_WORKSPACE/.github/gradle/ci-mirror.init.gradle" ~/.gradle/init.d/
+
+      # Premier appel : télécharge plugins et dépendances. Jusqu'à 3 essais si le réseau flanche.
+      - name: Téléchargement des dépendances
+        run: |
+          for essai in 1 2 3; do
+            bash ./gradlew --no-daemon dependencies --configuration releaseRuntimeClasspath > /dev/null && exit 0
+            echo "::warning::Échec du téléchargement (essai $essai/3), nouvel essai dans 20 s"
+            sleep 20
+          done
+          bash ./gradlew --no-daemon --info dependencies --configuration releaseRuntimeClasspath | tail -60
+          exit 1
+
+      - name: Tests unitaires
+        run: bash ./gradlew --no-daemon testDebugUnitTest
+
+      # lintRelease vérifie la configuration réellement livrée (debuggable, trafic en clair, composants exportés...)
+      - name: Android Lint (debug et release)
+        run: bash ./gradlew --no-daemon lintDebug lintRelease
+
+      # Trivy a besoin d'un fichier de verrouillage Gradle : on le génère pour ce qui est embarqué dans l'APK
+      # (releaseRuntimeClasspath), pas pour les outils de compilation et de test.
+      - name: Liste des dépendances embarquées
+        run: |
+          echo 'allprojects { dependencyLocking { lockAllConfigurations() } }' > "$RUNNER_TEMP/locks.gradle"
+          bash ./gradlew --no-daemon -q -I "$RUNNER_TEMP/locks.gradle" \
+            dependencies --configuration releaseRuntimeClasspath --write-locks > /dev/null
+          echo "$(grep -c '=' gradle.lockfile) dépendances embarquées"
+
+      - name: Vulnérabilités des dépendances (Trivy)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" "$TRIVY_IMAGE" fs --quiet --scanners vuln \
+            --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 /src/gradle.lockfile
+
+      - name: Rapports (tests et lint)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rapports-mobile
+          path: |
+            mobile/build/reports/
+            mobile/build/test-results/
+          retention-days: 14
+          if-no-files-found: ignore

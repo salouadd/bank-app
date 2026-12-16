@@ -1,0 +1,20 @@
+# Prometheus lit (sans rien modifier) la liste des nœuds et des pods, et les métriques cAdvisor du kubelet.
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: prometheus, namespace: monitoring}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata: {name: neobank-prometheus}
+rules:
+  - apiGroups: [""]
+    resources: [nodes, nodes/metrics, pods, services, endpoints]
+    verbs: [get, list, watch]
+  - nonResourceURLs: [/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: neobank-prometheus}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: neobank-prometheus}
+subjects: [{kind: ServiceAccount, name: prometheus, namespace: monitoring}]

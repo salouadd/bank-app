@@ -1,0 +1,12 @@
+// CI uniquement : Maven Central limite souvent les machines partagées de GitHub (refus 429/403), ce qui
+// fait échouer la résolution des plugins. On interroge d'abord le miroir officiel de Maven Central
+// hébergé par Google ; les dépôts du projet (Google, Maven Central, portail Gradle) restent en secours.
+def centralMirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+beforeSettings { settings ->
+    settings.pluginManagement.repositories {
+        maven { name = 'MavenCentralMirror'; url = centralMirror }
+    }
+    settings.dependencyResolutionManagement.repositories {
+        maven { name = 'MavenCentralMirror'; url = centralMirror }
+    }
+}

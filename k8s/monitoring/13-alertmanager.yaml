@@ -1,0 +1,50 @@
+# Alertmanager : regroupe les alertes de Prometheus et les envoie par email.
+# Sa configuration (destinataire, serveur SMTP, mot de passe) est dans le Secret alertmanager-config, créé sur le
+# serveur : par create-secrets.sh (sans destinataire au départ), puis par set-alert-email.sh.
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: alertmanager, namespace: monitoring, labels: {app: alertmanager}}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: alertmanager}}
+  template:
+    metadata: {labels: {app: alertmanager}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534                   # le Secret de configuration (0440) appartient alors au groupe du processus
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: alertmanager
+          image: prom/alertmanager:v0.35.1
+          args:
+            - --config.file=/etc/alertmanager/alertmanager.yml
+            - --storage.path=/alertmanager
+            - --cluster.listen-address=        # un seul exemplaire : pas de grappe
+          ports: [{containerPort: 9093, name: http}]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 96Mi}
+          readinessProbe: {httpGet: {path: /-/ready, port: http}, periodSeconds: 15}
+          livenessProbe: {httpGet: {path: /-/healthy, port: http}, periodSeconds: 30}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /etc/alertmanager, readOnly: true}
+            - {name: data, mountPath: /alertmanager}
+      volumes:
+        - name: config
+          secret: {secretName: alertmanager-config, defaultMode: 0440}
+        - {name: data, emptyDir: {sizeLimit: 64Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: alertmanager, namespace: monitoring}
+spec:
+  selector: {app: alertmanager}
+  ports: [{name: http, port: 9093, targetPort: http}]

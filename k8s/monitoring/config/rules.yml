@@ -1,0 +1,111 @@
+# Règles d'alerte NeoBank. Chaque alerte part vers Alertmanager, qui envoie l'email (set-alert-email.sh).
+groups:
+  - name: neobank-disponibilite
+    rules:
+      - alert: ServiceInjoignable
+        expr: up{job=~"neobank|neobank-gateway"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.service }} ne répond plus"
+          description: "Prometheus n'arrive plus à lire les métriques de {{ $labels.service }} depuis 2 minutes."
+      - alert: PodRedemarreEnBoucle
+        expr: increase(kube_pod_container_status_restarts_total{namespace="neobank"}[15m]) >= 3
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.pod }} a redémarré {{ $value | humanize }} fois en 15 min"
+          description: "Voir : kubectl -n neobank logs {{ $labels.pod }} --previous"
+      - alert: PodPasPret
+        expr: kube_pod_status_phase{namespace=~"neobank|monitoring", phase=~"Pending|Failed|Unknown"} == 1
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.namespace }}/{{ $labels.pod }} est en {{ $labels.phase }} depuis 10 min"
+      - alert: DeploiementIncomplet
+        expr: kube_deployment_status_replicas_available{namespace="neobank"} < kube_deployment_spec_replicas{namespace="neobank"}
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.deployment }} : aucun exemplaire disponible depuis 10 min"
+      - alert: TauxErreurs5xx
+        expr: |
+          sum by (service) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / sum by (service) (rate(http_server_requests_seconds_count[5m])) > 0.05
+          and sum by (service) (rate(http_server_requests_seconds_count[5m])) > 0.05
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }} : {{ $value | humanizePercentage }} de réponses 5xx"
+      - alert: CertificatHttpsExpireBientot
+        expr: min by (cn) (traefik_tls_certs_not_after) - time() < 14 * 86400
+        labels: {severity: warning}
+        annotations:
+          summary: "Le certificat HTTPS {{ $labels.cn }} expire dans moins de 14 jours"
+          description: "Traefik le renouvelle normalement seul 30 jours avant : vérifier le DNS et les journaux de Traefik."
+
+  - name: neobank-ressources
+    rules:
+      - alert: ConteneurProcheLimiteMemoire
+        expr: |
+          max by (namespace, pod, container) (container_memory_working_set_bytes{namespace=~"neobank|monitoring", container!=""})
+            / max by (namespace, pod, container) (kube_pod_container_resource_limits{resource="memory", namespace=~"neobank|monitoring"}) > 0.9
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.pod }} utilise {{ $value | humanizePercentage }} de sa limite mémoire"
+      - alert: ConteneurTueParManqueDeMemoire
+        expr: increase(kube_pod_container_status_restarts_total{namespace="neobank"}[10m]) > 0 and on (namespace, pod, container) kube_pod_container_status_last_terminated_reason{reason="OOMKilled"} == 1
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.container }} a été tué par manque de mémoire (OOMKilled)"
+      - alert: TasJavaSature
+        expr: sum by (service) (jvm_memory_used_bytes{area="heap"}) / sum by (service) (jvm_memory_max_bytes{area="heap"} > 0) > 0.9
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $labels.service }} : tas Java rempli à {{ $value | humanizePercentage }}"
+      - alert: MemoireServeurFaible
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.10
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "Moins de 10 % de mémoire disponible sur le serveur"
+      - alert: DisquePresquePlein
+        expr: |
+          node_filesystem_avail_bytes{mountpoint=~"/|/mnt/neobank-data", fstype!~"tmpfs|overlay"}
+            / node_filesystem_size_bytes{mountpoint=~"/|/mnt/neobank-data", fstype!~"tmpfs|overlay"} < 0.15
+        for: 10m
+        labels: {severity: critical}
+        annotations:
+          summary: "Disque {{ $labels.mountpoint }} : moins de 15 % d'espace libre"
+      - alert: ProcesseurSature
+        expr: 1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])) > 0.9
+        for: 15m
+        labels: {severity: warning}
+        annotations:
+          summary: "Processeur du serveur utilisé à plus de 90 % depuis 15 min"
+
+  - name: neobank-sauvegardes
+    rules:
+      - alert: SauvegardeEchouee
+        expr: kube_job_status_failed{namespace="neobank", job_name=~"postgres-backup.*"} > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "La sauvegarde PostgreSQL {{ $labels.job_name }} a échoué"
+      - alert: PasDeSauvegardeRecente
+        # 30 h : une nuit manquée déclenche l'alerte (normal si le serveur était éteint à 02:00 UTC)
+        expr: time() - kube_cronjob_status_last_successful_time{namespace="neobank", cronjob="postgres-backup"} > 30 * 3600
+        for: 1h
+        labels: {severity: warning}
+        annotations:
+          summary: "Aucune sauvegarde PostgreSQL réussie depuis plus de 30 h"
+          description: "Lancer une sauvegarde : kubectl -n neobank create job backup-manuel-$(date +%s) --from=cronjob/postgres-backup"
+
+  - name: monitoring
+    rules:
+      - alert: CibleMonitoringInjoignable
+        expr: up{job=~"kube-state-metrics|node|cadvisor|traefik|alertmanager"} == 0
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "Le monitoring ne lit plus {{ $labels.job }}"

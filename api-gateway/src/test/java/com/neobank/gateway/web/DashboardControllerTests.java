@@ -33,6 +33,7 @@ class DashboardControllerTests {
     private final AtomicReference<String> authVuParLeSolde = new AtomicReference<>();
     private volatile int statutOperations = 200;
     private volatile String corpsSolde = "{\"amount\":100}";
+    private volatile int statutSolde = 200;
 
     @BeforeEach
     void demarrerLesFauxServices() throws IOException {
@@ -41,7 +42,7 @@ class DashboardControllerTests {
             userVuParLeSolde.set(ex.getRequestHeaders().getFirst("X-User-Id"));
             roleVuParLeSolde.set(ex.getRequestHeaders().getFirst("X-User-Role"));
             authVuParLeSolde.set(ex.getRequestHeaders().getFirst("Authorization"));
-            repondre(ex, 200, corpsSolde);
+            repondre(ex, statutSolde, statutSolde == 200 ? corpsSolde : "{\"code\":\"NOT_FOUND\",\"message\":\"Account not found\"}");
         });
         services.createContext("/api/v2/accounts/42/transactions", ex -> repondre(ex, statutOperations, "[{\"id\":1}]"));
         services.createContext("/notifications/u1", ex -> repondre(ex, 200, "[]"));
@@ -116,6 +117,37 @@ class DashboardControllerTests {
         ResponseEntity<String> r = controleur().dashboard("42", echangeConnecte()).block();
 
         assertThat(r.getBody()).contains("\"balance\":null").contains("\"degraded\":[\"balance\"]");
+    }
+
+    @Test
+    void compteDUnAutreClient_CoreBankingRepond404_leTableauDeBordRepond404SansAucuneDonnee() {
+        statutSolde = 404;
+        statutOperations = 404;
+
+        ResponseEntity<String> r = controleur().dashboard("42", echangeConnecte()).block();
+
+        assertThat(r.getStatusCode().value()).isEqualTo(404);
+        assertThat(r.getBody()).contains("NOT_FOUND").contains("traceId")
+                .doesNotContain("notifications").doesNotContain("degraded").doesNotContain("\"42\"");
+    }
+
+    @Test
+    void unSeul404SurLHistorique_suffitPourRefuserLeCompte() {
+        statutOperations = 404;
+
+        ResponseEntity<String> r = controleur().dashboard("42", echangeConnecte()).block();
+
+        assertThat(r.getStatusCode().value()).isEqualTo(404);
+    }
+
+    @Test
+    void refus403DeCoreBanking_estTransmisTelQuel() {
+        statutSolde = 403;
+
+        ResponseEntity<String> r = controleur().dashboard("42", echangeConnecte()).block();
+
+        assertThat(r.getStatusCode().value()).isEqualTo(403);
+        assertThat(r.getBody()).contains("FORBIDDEN").doesNotContain("notifications");
     }
 
     @Test
