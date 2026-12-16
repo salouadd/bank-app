@@ -158,7 +158,34 @@ export function AdminAccountsPage() {
   )
 }
 
-function AdminAccountCard({ account }: { account: Account }) {
+const statusInfo: Record<Account['status'], { label: string; hint: string; className: string }> = {
+  ACTIVE: {
+    label: 'Actif',
+    hint: 'Le client peut consulter le compte et faire des opérations.',
+    className: 'bg-emerald-400/15 text-emerald-200',
+  },
+  BLOCKED: {
+    label: 'Bloqué',
+    hint: 'Le client voit encore le compte, mais aucun argent ne peut entrer ni sortir (virements, dépôts, retraits refusés).',
+    className: 'bg-amber-400/15 text-amber-200',
+  },
+  CLOSED: {
+    label: 'Clôturé',
+    hint: 'Compte fermé définitivement : aucune opération ni changement de statut possible.',
+    className: 'bg-rose-400/15 text-rose-200',
+  },
+}
+
+/** Explique le refus du serveur au lieu du message générique « conflit ». */
+function statusErrorMessage(error: unknown, target: Account['status'], account: Account) {
+  if (!(error instanceof ApiError) || error.status !== 409) return undefined
+  if (account.status === 'CLOSED') return 'Ce compte est déjà clôturé : son statut ne peut plus changer.'
+  if (target === 'CLOSED' && account.balance !== 0)
+    return `Clôture refusée : le solde doit être à 0 (il est de ${formatMoney(account.balance, account.currency)}). Le compte reste « ${statusInfo[account.status].label} ». Pour couper l'accès à l'argent tout de suite, choisissez BLOCKED, ou videz d'abord le compte.`
+  return undefined
+}
+
+export function AdminAccountCard({ account }: { account: Account }) {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<Account['status']>(account.status)
   const [action, setAction] = useState<'deposit' | 'withdraw'>('deposit')
@@ -171,10 +198,19 @@ function AdminAccountCard({ account }: { account: Account }) {
     key: string
   } | null>(null)
   const [formError, setFormError] = useState<string>()
+  const [statusTarget, setStatusTarget] = useState<Account['status']>(account.status)
   const statusMutation = useMutation({
-    mutationFn: () => updateAccountStatus(account.id, status),
+    mutationFn: (target: Account['status']) => updateAccountStatus(account.id, target),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-accounts'] }),
+    // Refus : la liste revient au vrai statut, pour ne jamais afficher un statut qui n'a pas été appliqué
+    onError: () => setStatus(account.status),
   })
+  useEffect(() => {
+    setStatus(account.status)
+  }, [account.status])
+  const closed = account.status === 'CLOSED'
+  const info = statusInfo[account.status]
+  const statusError = statusErrorMessage(statusMutation.error, statusTarget, account)
   const movementMutation = useMutation({
     mutationFn: (movement: NonNullable<typeof pendingMovement>) =>
       createAccountMovement(
@@ -230,33 +266,56 @@ function AdminAccountCard({ account }: { account: Account }) {
           <p className="mt-2 text-sm text-slate-300">
             {formatMoney(account.balance, account.currency)} · {account.accountType}
           </p>
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-slate-400">
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${info.className}`}
+              data-testid="statut-actuel"
+            >
+              Statut actuel : {info.label}
+            </span>
+            <span>{info.hint}</span>
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <select
             aria-label={`Statut ${maskIban(account.accountNumber)}`}
             className="rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm"
+            disabled={closed}
             onChange={(event) => setStatus(event.target.value as Account['status'])}
             value={status}
           >
             <option value="ACTIVE">ACTIVE</option>
             <option value="BLOCKED">BLOCKED</option>
-            <option value="CLOSED">CLOSED</option>
+            <option disabled={account.balance !== 0 && !closed} value="CLOSED">
+              {account.balance !== 0 && !closed ? 'CLOSED (solde ≠ 0)' : 'CLOSED'}
+            </option>
           </select>
           <button
             className={buttonClass}
-            disabled={statusMutation.isPending || status === account.status}
-            onClick={() => statusMutation.mutate()}
+            disabled={closed || statusMutation.isPending || status === account.status}
+            onClick={() => {
+              setStatusTarget(status)
+              statusMutation.mutate(status)
+            }}
             type="button"
           >
             Mettre à jour
           </button>
         </div>
       </div>
-      {statusMutation.error && (
-        <div className="mt-3">
-          <ErrorBanner error={statusMutation.error} />
-        </div>
-      )}
+      {statusMutation.error &&
+        (statusError ? (
+          <p
+            className="mt-3 rounded-xl border border-rose-300/20 bg-rose-400/10 px-4 py-3 text-sm text-rose-100"
+            role="alert"
+          >
+            {statusError}
+          </p>
+        ) : (
+          <div className="mt-3">
+            <ErrorBanner error={statusMutation.error} />
+          </div>
+        ))}
       {movementMutation.error && (
         <div className="mt-3">
           <ErrorBanner error={movementMutation.error} />
@@ -267,8 +326,14 @@ function AdminAccountCard({ account }: { account: Account }) {
           {formError}
         </p>
       )}
+      {account.status !== 'ACTIVE' && (
+        <p className="mt-4 text-xs text-slate-400">
+          Dépôts et retraits impossibles tant que le compte n'est pas actif.
+        </p>
+      )}
       <form
         className="mt-5 grid gap-3 md:grid-cols-[10rem_1fr_1.5fr_auto]"
+        hidden={account.status !== 'ACTIVE'}
         onSubmit={submitMovement}
       >
         <select
