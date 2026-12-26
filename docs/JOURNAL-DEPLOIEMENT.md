@@ -40,6 +40,7 @@ Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fai
 26. [Test IDOR](#26-test-idor)
 27. [Écran admin : statut réel des comptes](#27-écran-admin--statut-réel-des-comptes)
 28. [CI mobile avec GitHub Actions](#28-ci-mobile-avec-github-actions)
+29. [Mobile : écran protégé, verrouillage automatique, R8](#29-mobile--écran-protégé-verrouillage-automatique-r8)
 
 ---
 
@@ -845,3 +846,22 @@ Trivy sur **toutes** les configurations signale Netty (CVE-2026-75595, etc.). Ne
   - `.github/gradle/ci-mirror.init.gradle` fait d'abord passer Gradle par le **miroir officiel de Maven Central chez Google** (`maven-central.storage-download.googleapis.com`). Les dépôts du projet restent en secours.
   - Une étape « Téléchargement des dépendances » fait jusqu'à **3 essais** et, en cas d'échec final, affiche le détail (`--info`).
 - Vérifié en local avec un cache vide : 289 téléchargements par le miroir, 0 par Maven Central ; tests et lint OK.
+
+---
+
+## 29. Mobile : écran protégé, verrouillage automatique, R8
+
+Ces trois corrections font partie de l'APK **1.0.105**, pas encore publié.
+
+| Correction | Détail |
+|---|---|
+| **`FLAG_SECURE` sur toute l'application** | posé dans `MainActivity` : connexion, accueil (solde, IBAN), détail du compte, virements, KYC. Pas de capture ni d'enregistrement d'écran, aperçu masqué dans les applications récentes. Avant, seuls 6 écrans étaient protégés, et `FlagSecureEffect` retirait le drapeau en quittant l'écran, ce qui laissait l'accueil exposé. |
+| **Verrouillage automatique** (`core/security/AutoLock.kt`) | retour à l'écran de connexion après **2 min en arrière-plan** ou **5 min sans toucher l'écran**. Le jeton n'existant qu'en mémoire, le fermer suffit. |
+| **R8 activé** (`isMinifyEnabled` et `isShrinkResources`) | code obscurci, avec les règles dans `mobile/proguard-rules.pro`. Garder `build/outputs/mapping/release/mapping.txt` de chaque version pour lire les traces d'erreur. |
+
+**Vérifié** :
+- 13 tests unitaires OK (6 nouveaux pour `AutoLock`) ; lint debug et release sans erreur ; `minifyReleaseWithR8` OK.
+- Dans le dex obscurci, 266 classes de l'application sur 413 ont des noms illisibles. Les 42 sérialiseurs des DTO sont conservés, et les annotations Retrofit aussi (ex. `value="api/users/login"`).
+- Pas d'émulateur disponible ici (pas de KVM) : **tester l'APK signé sur un téléphone avant de le publier** (connexion, comptes, virement, KYC, mise à jour, verrouillage).
+
+La CI exécute maintenant `minifyReleaseWithR8` (sans produire d'APK) et conserve `mapping.txt` dans ses rapports.

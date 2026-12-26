@@ -54,7 +54,10 @@ android {
             buildConfigField("String", "API_BASE_URL", "\"http://127.0.0.1:8080/\"")
         }
         release {
-            isMinifyEnabled = false
+            // R8 : code obscurci (noms illisibles) et réduit ; ressources inutilisées retirées.
+            // mapping.txt (build/outputs/mapping/release/) sert à lire les traces d'erreur : à garder pour chaque version.
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
