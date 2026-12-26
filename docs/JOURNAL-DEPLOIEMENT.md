@@ -41,6 +41,7 @@ Ce document raconte, dans l'ordre, chaque étape réalisée : ce qui a été fai
 27. [Écran admin : statut réel des comptes](#27-écran-admin--statut-réel-des-comptes)
 28. [CI mobile avec GitHub Actions](#28-ci-mobile-avec-github-actions)
 29. [Mobile : écran protégé, verrouillage automatique, R8](#29-mobile--écran-protégé-verrouillage-automatique-r8)
+30. [Mobile : épinglage TLS, détection du root, biométrie réparée](#30-mobile--épinglage-tls-détection-du-root-biométrie-réparée)
 
 ---
 
@@ -865,3 +866,45 @@ Ces trois corrections font partie de l'APK **1.0.105**, pas encore publié.
 - Pas d'émulateur disponible ici (pas de KVM) : **tester l'APK signé sur un téléphone avant de le publier** (connexion, comptes, virement, KYC, mise à jour, verrouillage).
 
 La CI exécute maintenant `minifyReleaseWithR8` (sans produire d'APK) et conserve `mapping.txt` dans ses rapports.
+
+---
+
+## 30. Mobile : épinglage TLS, détection du root, biométrie réparée
+
+Ces corrections font partie de l'APK **1.0.105**, pas encore publié.
+
+**Défaut trouvé en chemin, le plus grave : la confirmation biométrique des virements ne s'affichait jamais.**
+- L'écran convertissait l'activité en `FragmentActivity`, alors que `MainActivity` était une `ComponentActivity`. La conversion donnait `null`, et le code envoyait alors le virement **sans** biométrie.
+- Correction :
+  - `MainActivity` hérite de `FragmentActivity` ;
+  - aucun virement n'est envoyé si la confirmation est impossible ;
+  - les erreurs (pas de verrouillage d'écran, annulation) sont affichées.
+- Android 9 et 10 refusent la combinaison « biométrie forte ou code du téléphone », qui aurait fait planter l'écran. Ces versions utilisent « toute biométrie ou code du téléphone ».
+
+**Épinglage TLS** (`res/xml/network_security_config.xml`, release seulement) :
+- Les pins portent sur les clés des racines Let's Encrypt **ISRG Root X1** (`C5+lpZ7t…r8M=`) et **X2** (`diGVwiVY…gzI=`), calculées à partir des certificats racine.
+- On n'épingle pas le certificat du serveur : il est renouvelé avec une nouvelle clé tous les 60 à 90 jours et bloquerait l'application.
+- **Expiration le 2027-12-27.** Passé cette date, Android revient à la vérification normale au lieu de bloquer l'application. Il faut repousser la date à chaque version.
+- À surveiller : si Let's Encrypt fait passer les certificats sur de nouvelles racines, ou si le domaine change, mettre à jour ce fichier **avant** le changement.
+
+**Détection du root** (`core/security/DeviceIntegrity.kt`) :
+- Contrôles :
+  - binaires `su` (17 chemins) ;
+  - build `test-keys` ;
+  - gestionnaires de root et frameworks d'injection (Magisk, KernelSU, APatch, SuperSU, LSPosed…), déclarés dans `<queries>` du manifeste ;
+  - émulateur.
+- Politique en **release** : avertissement au démarrage ; **virements et envoi de pièces KYC refusés** ; consultation possible.
+- En **debug** : avertissement seulement (développement sur émulateur).
+- Limite : contournable sur un appareil contrôlé par l'attaquant (Magisk DenyList, Frida). La vraie défense reste côté serveur.
+
+**Vérifié** :
+- 19 tests unitaires OK (6 nouveaux pour la détection, dont « pas de faux positif » sur Samsung et Xiaomi) ;
+- lint debug et release OK ; `minifyReleaseWithR8` OK.
+- Pas d'émulateur ici : tester sur téléphone (voir la liste ci-dessous).
+
+**Test sur téléphone avant publication** :
+- connexion en HTTPS : prouve que l'épinglage accepte le vrai certificat ;
+- un virement : la fenêtre biométrique doit apparaître ;
+- le KYC ;
+- la mise à jour de l'application ;
+- le verrouillage après 2 minutes en arrière-plan.

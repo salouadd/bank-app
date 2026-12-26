@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.neobank.mobile.core.security.BiometricHelper
+import com.neobank.mobile.core.security.IntegrityReport
+import com.neobank.mobile.core.security.LocalDeviceIntegrity
 import com.neobank.mobile.core.ui.FlagSecureEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -29,6 +31,8 @@ fun TransferAssistantScreen(
     val uiState by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val activity = context as? FragmentActivity
+    val integrity = LocalDeviceIntegrity.current
+    var confirmError by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
         topBar = {
@@ -68,23 +72,32 @@ fun TransferAssistantScreen(
                         state = state,
                         onBack = { viewModel.backToForm() },
                         onConfirm = {
-                            if (activity != null) {
-                                biometricHelper.authenticate(
-                                    activity = activity,
-                                    title = "Confirmer le virement",
-                                    subtitle = "Authentification requise pour valider le virement de ${formatAmount(state.amount)}",
-                                    onSuccess = {
-                                        viewModel.executeTransfer(state)
-                                    },
-                                    onError = { err ->
-                                        // Handle biometric error / cancellation if needed
-                                    },
-                                    onFailed = {
-                                        // Biometric failed try again
-                                    }
-                                )
-                            } else {
-                                viewModel.executeTransfer(state)
+                            confirmError = null
+                            when {
+                                integrity.blocksSensitiveActions -> confirmError = IntegrityReport.BLOCK_MESSAGE
+                                // Jamais de virement sans confirmation : avant, un échec de conversion de
+                                // l'activité envoyait le virement sans demander l'empreinte.
+                                activity == null -> confirmError =
+                                    "Confirmation biométrique indisponible : virement non envoyé."
+                                else -> try {
+                                    biometricHelper.authenticate(
+                                        activity = activity,
+                                        title = "Confirmer le virement",
+                                        subtitle = "Authentification requise pour valider le virement de ${formatAmount(state.amount)}",
+                                        onSuccess = {
+                                            viewModel.executeTransfer(state)
+                                        },
+                                        onError = { err ->
+                                            confirmError = "Virement non envoyé : $err. " +
+                                                "Un verrouillage d'écran (empreinte, visage ou code) est nécessaire."
+                                        },
+                                        onFailed = {
+                                            // Empreinte non reconnue : la fenêtre système laisse réessayer
+                                        }
+                                    )
+                                } catch (e: Exception) {
+                                    confirmError = "Confirmation biométrique impossible : virement non envoyé."
+                                }
                             }
                         }
                     )
@@ -104,6 +117,18 @@ fun TransferAssistantScreen(
                         state = state,
                         onNewTransfer = { viewModel.loadData() },
                         onViewHistory = onNavigateToHistory
+                    )
+                }
+            }
+            if (uiState is TransferUiState.Summary) {
+                confirmError?.let { message ->
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(16.dp)
                     )
                 }
             }
