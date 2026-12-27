@@ -6,14 +6,20 @@ import kotlinx.serialization.Serializable
 data class LoginRequest(
     val email: String,
     val password: String
-)
+) {
+    // toString() masqué : une data class afficherait sinon ce secret en clair (journal, message d'erreur, rapport de crash)
+    override fun toString() = "LoginRequest(email=$email, password=***)"
+}
 
 @Serializable
 data class LoginResponse(
     val accessToken: String,
     val tokenType: String = "Bearer",
     val expiresIn: Long
-)
+) {
+    // toString() masqué : une data class afficherait sinon ce secret en clair (journal, message d'erreur, rapport de crash)
+    override fun toString() = "LoginResponse(accessToken=***, tokenType=$tokenType, expiresIn=$expiresIn)"
+}
 
 @Serializable
 data class RegisterRequest(
@@ -24,7 +30,10 @@ data class RegisterRequest(
     val dateOfBirth: String? = null,
     val address: String? = null,
     val phoneNumber: String? = null
-)
+) {
+    // toString() masqué : une data class afficherait sinon ce secret en clair (journal, message d'erreur, rapport de crash)
+    override fun toString() = "RegisterRequest(email=$email, password=***, firstName=$firstName, lastName=$lastName)"
+}
 
 @Serializable
 data class UserDto(
