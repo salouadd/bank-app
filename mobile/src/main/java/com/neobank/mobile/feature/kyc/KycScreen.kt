@@ -16,6 +16,8 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.neobank.mobile.core.security.IntegrityReport
+import com.neobank.mobile.core.security.LocalDeviceIntegrity
 import com.neobank.mobile.core.ui.FlagSecureEffect
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -130,10 +132,18 @@ fun KycScreen(
                         }
                     }
                 },
-                enabled = selectedFileUri != null && documentNumber.isNotBlank(),
+                enabled = selectedFileUri != null && documentNumber.isNotBlank() &&
+                    !LocalDeviceIntegrity.current.blocksSensitiveActions,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Envoyer le document")
+            }
+            if (LocalDeviceIntegrity.current.blocksSensitiveActions) {
+                Text(
+                    text = IntegrityReport.BLOCK_MESSAGE,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             Divider(modifier = Modifier.padding(vertical = 8.dp))

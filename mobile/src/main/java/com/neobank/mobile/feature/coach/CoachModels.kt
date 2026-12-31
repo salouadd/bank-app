@@ -223,7 +223,13 @@ data class TotpStatusDto(
 data class TotpEnrollmentDto(
     val secret: String,
     val otpauthUri: String
-)
+) {
+    // toString() masqué : une data class afficherait sinon ce secret en clair (journal, message d'erreur, rapport de crash)
+    override fun toString() = "TotpEnrollmentDto(secret=***, otpauthUri=***)"
+}
 
 @Serializable
-data class TotpCodeRequest(val code: String)
+data class TotpCodeRequest(val code: String) {
+    // toString() masqué : une data class afficherait sinon ce secret en clair (journal, message d'erreur, rapport de crash)
+    override fun toString() = "TotpCodeRequest(code=***)"
+}

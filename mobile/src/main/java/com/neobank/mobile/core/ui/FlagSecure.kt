@@ -17,9 +17,9 @@ fun FlagSecureEffect() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE
         )
-        onDispose {
-            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        // On ne retire jamais le drapeau : MainActivity protège toute l'application, et le retirer en quittant
+        // un écran sensible laisserait les écrans suivants (accueil, solde) sans protection.
+        onDispose { }
     }
 }
 

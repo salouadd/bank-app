@@ -1,5 +1,7 @@
 package com.neobank.mobile.core.security
 
+import android.os.Build
+
 import android.content.Context
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
@@ -13,9 +15,7 @@ class BiometricHelper @Inject constructor() {
 
     fun canAuthenticate(context: Context): Int {
         val biometricManager = BiometricManager.from(context)
-        return biometricManager.canAuthenticate(
-            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
-        )
+        return biometricManager.canAuthenticate(authenticators())
     }
 
     fun authenticate(
@@ -51,9 +51,20 @@ class BiometricHelper @Inject constructor() {
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setSubtitle(subtitle)
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .setAllowedAuthenticators(authenticators())
             .build()
 
         biometricPrompt.authenticate(promptInfo)
     }
+
+    /**
+     * Biométrie forte ou code/schéma du téléphone. Android 9 et 10 refusent cette combinaison précise
+     * (IllegalArgumentException) : on y accepte toute biométrie ou le code du téléphone.
+     */
+    private fun authenticators(): Int =
+        if (Build.VERSION.SDK_INT in Build.VERSION_CODES.P..Build.VERSION_CODES.Q) {
+            BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        } else {
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL
+        }
 }

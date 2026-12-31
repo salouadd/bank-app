@@ -98,6 +98,10 @@ jobs:
       - name: Android Lint (debug et release)
         run: bash ./gradlew --no-daemon lintDebug lintRelease
 
+      # Compile la release avec R8 (obscurcissement) sans produire d'APK : détecte une règle R8 manquante
+      - name: Obscurcissement R8 (release)
+        run: bash ./gradlew --no-daemon minifyReleaseWithR8
+
       # Trivy a besoin d'un fichier de verrouillage Gradle : on le génère pour ce qui est embarqué dans l'APK
       # (releaseRuntimeClasspath), pas pour les outils de compilation et de test.
       - name: Liste des dépendances embarquées
@@ -120,5 +124,6 @@ jobs:
           path: |
             mobile/build/reports/
             mobile/build/test-results/
+            mobile/build/outputs/mapping/release/mapping.txt
           retention-days: 14
           if-no-files-found: ignore

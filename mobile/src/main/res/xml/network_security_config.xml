@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
+
+    <!--
+      Épinglage sur les racines de Let's Encrypt (et non sur le certificat du serveur, renouvelé avec une
+      nouvelle clé tous les 60 à 90 jours). Empreintes SHA-256 des clés publiques (SPKI) :
+        ISRG Root X1 (RSA, expire en 2035) et ISRG Root X2 (ECDSA, expire en 2040).
+      Après la date d'expiration, Android ignore l'épinglage (vérification normale) au lieu de bloquer
+      l'application : à repousser à chaque nouvelle version. Si le domaine ou l'autorité de certification
+      change, mettre à jour ce fichier AVANT le changement.
+    -->
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">tadbir-bank.duckdns.org</domain>
+        <pin-set expiration="2027-12-27">
+            <pin digest="SHA-256">C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=</pin>
+            <pin digest="SHA-256">diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=</pin>
+        </pin-set>
+    </domain-config>
 </network-security-config>
